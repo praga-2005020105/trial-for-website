@@ -72,6 +72,32 @@ button {
   cursor: pointer;
 }
 
+/* Balanced headline wrapping: eliminates orphan words on mobile and desktop */
+h1, h2, h3, h4, .section-label, .hero-text h1, .shop-header h1, .cart-heading h1, .checkout-heading h1, .wishlist-heading h1 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+/* Tabular figures for prices, dimensions HUD, and quantities to prevent layout jitter */
+.product-price,
+.product-price-display,
+.cart-item-price,
+.cart-item-total,
+.summary-row strong,
+.order-total,
+.live-hud-pill,
+#hudMetricsText,
+.orders-table td strong,
+.account-stat-card h3,
+.order-badge,
+#cartCount,
+#wishlistCount {
+  font-variant-numeric: tabular-nums;
+}
+
 .section-container {
   width: min(1200px, 90%);
   margin: auto;
@@ -488,18 +514,18 @@ button {
 }
 
 .hero-content {
-  width: min(1400px, 94%);
+  width: min(1200px, 90%);
   margin: auto;
   min-height: 580px;
   display: grid;
-  grid-template-columns: 46% 54%;
+  grid-template-columns: 48% 52%;
 }
 
 .hero-text {
   display: flex;
   justify-content: center;
   flex-direction: column;
-  padding: 60px 8%;
+  padding: 60px 24px 60px 0;
 }
 
 .eyebrow, .section-label {
@@ -519,7 +545,7 @@ button {
   margin-bottom: 20px;
 }
 
-.hero h1 span { font-style: italic; }
+.hero h1 span { font-style: normal; font-weight: 700; color: #111; }
 
 .hero-text p {
   max-width: 500px;
@@ -1554,9 +1580,9 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: 1360px;
-  margin: 0 auto 24px;
-  padding: 24px 4% 0;
+  width: min(1200px, 90%);
+  margin: 0 auto 20px;
+  padding: 20px 0 0;
   font-size: 13px;
   color: #777;
 }
@@ -1581,9 +1607,9 @@ button {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   gap: 36px;
-  max-width: 1400px;
+  width: min(1200px, 90%);
   margin: 0 auto;
-  padding: 0 4%;
+  padding: 0 0 60px;
   align-items: start;
   position: relative;
 }
@@ -2713,11 +2739,11 @@ button {
 }
 
 
-/* Cart & Checkout */
+/* Cart & Checkout & Contact Layout Alignment */
 .cart-page, .checkout-page, .contact-page {
-  max-width: 1200px;
+  width: min(1200px, 90%);
   margin: 0 auto;
-  padding: 60px 5% 90px;
+  padding: 50px 0 90px;
 }
 
 .cart-heading, .checkout-heading {
@@ -2850,8 +2876,8 @@ button {
 
 /* Wishlist */
 .wishlist-page {
-  padding: 30px 5% 70px;
-  max-width: 1200px;
+  padding: 40px 0 70px;
+  width: min(1200px, 90%);
   margin: 0 auto;
 }
 
@@ -4329,7 +4355,7 @@ html, body {
         min-height: auto;
     }
     .hero-text {
-        padding: 36px 16px 28px;
+        padding: 36px 0 28px;
     }
     .hero-text h1 {
         font-size: clamp(28px, 7vw, 44px);
@@ -4444,7 +4470,9 @@ html, body {
         display: flex !important;
         flex-direction: column !important;
         gap: 20px;
-        padding: 0 16px;
+        width: min(1200px, 90%) !important;
+        margin: 0 auto;
+        padding: 0 0 40px;
     }
     .visualizer-column {
         position: relative !important;
@@ -4509,7 +4537,9 @@ html, body {
         bottom: auto !important;
     }
     .breadcrumb {
-        padding: 12px 16px;
+        width: min(1200px, 90%);
+        margin: 0 auto;
+        padding: 12px 0;
         font-size: 12px;
     }
 }
@@ -4677,12 +4707,12 @@ html, body {
     .footer-content {
         flex-direction: column !important;
         gap: 24px;
-        text-align: center;
+        text-align: left;
     }
     .footer-bottom {
         flex-direction: column;
         gap: 8px;
-        text-align: center;
+        text-align: left;
     }
 }
 
