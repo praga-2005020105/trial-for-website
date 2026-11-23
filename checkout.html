@@ -95,7 +95,7 @@
                         <h2>Contact Information</h2>
                         <div class="form-group">
                             <label for="email">Email Address</label>
-                            <input type="email" id="email" name="email" placeholder="you@example.com" required>
+                            <input type="email" id="email" name="email" autocomplete="email" placeholder="you@example.com" required>
                         </div>
                     </section>
 
@@ -104,22 +104,22 @@
                         <div class="form-row">
                             <div class="form-group">
                                 <label for="firstName">First Name</label>
-                                <input type="text" id="firstName" required placeholder="Jean">
+                                <input type="text" id="firstName" name="firstName" autocomplete="given-name" required placeholder="Jean">
                             </div>
                             <div class="form-group">
                                 <label for="lastName">Last Name</label>
-                                <input type="text" id="lastName" required placeholder="Dupont">
+                                <input type="text" id="lastName" name="lastName" autocomplete="family-name" required placeholder="Dupont">
                             </div>
                         </div>
 
                         <div class="form-group">
                             <label for="company">Company / Business Name (Optional)</label>
-                            <input type="text" id="company" placeholder="e.g. Boulangerie Martin SAS">
+                            <input type="text" id="company" name="company" autocomplete="organization" placeholder="e.g. Boulangerie Martin SAS">
                         </div>
 
                         <div class="form-group">
                             <label for="country">Country / Region</label>
-                            <select id="country" required>
+                            <select id="country" name="country" autocomplete="country" required>
                                 <option value="FR" selected>France</option>
                                 <option value="BE">Belgium</option>
                                 <option value="CH">Switzerland</option>
@@ -129,27 +129,27 @@
 
                         <div class="form-group">
                             <label for="address">Address</label>
-                            <input type="text" id="address" placeholder="123 rue de la Paix" required>
+                            <input type="text" id="address" name="address" autocomplete="street-address" placeholder="123 rue de la Paix" required>
                         </div>
 
                         <div class="form-row form-row-3">
                             <div class="form-group">
                                 <label for="city">City</label>
-                                <input type="text" id="city" required placeholder="Paris">
+                                <input type="text" id="city" name="city" autocomplete="address-level2" required placeholder="Paris">
                             </div>
                             <div class="form-group">
                                 <label for="state">Department / State</label>
-                                <input type="text" id="state" required placeholder="Île-de-France">
+                                <input type="text" id="state" name="state" autocomplete="address-level1" required placeholder="Île-de-France">
                             </div>
                             <div class="form-group">
                                 <label for="postcode">Postal Code</label>
-                                <input type="text" id="postcode" required placeholder="75001">
+                                <input type="text" id="postcode" name="postcode" autocomplete="postal-code" required placeholder="75001">
                             </div>
                         </div>
 
                         <div class="form-group">
                             <label for="phone">Phone Number (Required for tracked delivery)</label>
-                            <input type="tel" id="phone" placeholder="+33 6 98 71 00 50" required>
+                            <input type="tel" id="phone" name="phone" autocomplete="tel" placeholder="+33 6 98 71 00 50" required>
                         </div>
                     </section>
 
