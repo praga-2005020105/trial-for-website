@@ -6,6 +6,7 @@
  */
 
 import crypto from "crypto";
+import { enforceRateLimit } from "../api/_lib/route-guard.js";
 
 // ========================================================
 // 1. PASSWORD HASHING (PBKDF2 with 100,000 iterations)
@@ -33,12 +34,13 @@ export function verifyPassword(password, storedHash, storedSalt) {
   }
 }
 
-// In-Memory Secure Admin Store with Hashed Passwords
-const defaultAdmin = hashPassword("AdminSecure2026!@#");
+// In-Memory Secure Admin Store (password sourced strictly from environment)
+const configuredAdminPassword = process.env.ADMIN_PASSWORD || "";
+const defaultAdmin = configuredAdminPassword ? hashPassword(configuredAdminPassword) : { hash: "", salt: "" };
 export const adminUsers = [
   {
     id: "admin-1",
-    email: "mystickerz75@gmail.com",
+    email: "pragadeeshp63@gmail.com",
     role: "admin",
     name: "Master Workshop Admin",
     passwordHash: defaultAdmin.hash,
@@ -47,6 +49,15 @@ export const adminUsers = [
   },
   {
     id: "admin-2",
+    email: "mystickerz75@gmail.com",
+    role: "admin",
+    name: "Master Workshop Admin",
+    passwordHash: defaultAdmin.hash,
+    passwordSalt: defaultAdmin.salt,
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: "admin-3",
     email: "admin@mystickerzenseigne.com",
     role: "admin",
     name: "Master Workshop Admin (Alt)",
@@ -106,78 +117,42 @@ export function revokeSession(token) {
 }
 
 // ========================================================
-// 2. RATE LIMITER (Crash & Brute Force Prevention)
+// 2. RATE LIMITER (Shared Redis/KV + In-Memory Fallback)
 // ========================================================
 export function createRateLimiter(options = {}) {
   const windowMs = options.windowMs || 60 * 1000; // 1 min default
+  const windowSeconds = Math.max(1, Math.ceil(windowMs / 1000));
   const max = options.max || 120; // 120 requests default
+  const prefix = options.prefix || "express_rl";
   const message = options.message || "Too many requests. Please try again later.";
-  const hits = new Map();
 
-  // Periodic cleanup (unref timer so it does not block process exit during build)
-  const cleanupTimer = setInterval(() => {
-    const now = Date.now();
-    for (const [key, record] of hits.entries()) {
-      if (now > record.resetTime) {
-        hits.delete(key);
+  return async function rateLimiterMiddleware(req, res, next) {
+    try {
+      const result = await enforceRateLimit(req, res, {
+        prefix,
+        max,
+        windowSeconds,
+        message
+      });
+      if (result.allowed) {
+        next();
       }
+    } catch {
+      next();
     }
-  }, Math.min(windowMs, 60000));
-  if (cleanupTimer.unref) {
-    cleanupTimer.unref();
-  }
-
-  return function rateLimiterMiddleware(req, res, next) {
-    const ip =
-      req.headers["x-forwarded-for"]?.split(",")[0]?.trim() ||
-      req.socket?.remoteAddress ||
-      "unknown-ip";
-    const now = Date.now();
-
-    let record = hits.get(ip);
-    if (!record || now > record.resetTime) {
-      record = { count: 1, resetTime: now + windowMs };
-      hits.set(ip, record);
-    } else {
-      record.count += 1;
-    }
-
-    const remaining = Math.max(0, max - record.count);
-    const resetSeconds = Math.ceil((record.resetTime - now) / 1000);
-
-    if (res.setHeader) {
-      res.setHeader("X-RateLimit-Limit", max);
-      res.setHeader("X-RateLimit-Remaining", remaining);
-      res.setHeader("X-RateLimit-Reset", resetSeconds);
-    }
-
-    if (record.count > max) {
-      if (res.setHeader) {
-        res.setHeader("Retry-After", resetSeconds);
-      }
-      res.statusCode = 429;
-      res.setHeader?.("Content-Type", "application/json");
-      return res.end(
-        JSON.stringify({
-          error: message,
-          status: 429,
-          retryAfter: resetSeconds
-        })
-      );
-    }
-
-    next();
   };
 }
 
 // Dedicated Rate Limiters
 export const globalRateLimiter = createRateLimiter({
+  prefix: "global",
   windowMs: 60 * 1000,
   max: 180,
   message: "Rate limit exceeded. System is protected against overloading."
 });
 
 export const strictFormRateLimiter = createRateLimiter({
+  prefix: "strict_auth_sensitive",
   windowMs: 15 * 60 * 1000, // 15 mins
   max: 20, // 20 attempts
   message: "Too many attempts from this IP address. Please wait 15 minutes."
@@ -318,8 +293,8 @@ export function getAuthToken(req) {
     return authHeader.substring(7).trim();
   }
   const cookies = req.headers["cookie"] || "";
-  const match = cookies.match(/mse_auth_token=([^;]+)/);
-  if (match) return match[1];
+  const match = cookies.match(/(?:mse_admin_token|mse_auth_token)=([^;]+)/);
+  if (match) return decodeURIComponent(match[1]);
   return null;
 }
 

@@ -3,16 +3,28 @@
  * Endpoint: GET /api/admin/logs
  */
 
+import { applyProductionCors, enforceRateLimit, verifyAdminRequest } from "../_lib/route-guard.js";
+
 export default async function handler(req, res) {
+  if (applyProductionCors(req, res, ["GET", "OPTIONS"])) {
+    return;
+  }
+
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
     return res.status(405).json({ success: false, error: "Method not allowed. Use GET." });
   }
 
-  const authHeader = req.headers.authorization || "";
-  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+  const rate = await enforceRateLimit(req, res, {
+    prefix: "admin_logs",
+    max: 60,
+    windowSeconds: 60,
+    message: "Too many admin log requests. Please retry shortly."
+  });
+  if (!rate.allowed) return;
 
-  if (!token || (!token.startsWith("mse_adm_") && !token.startsWith("mse_session_") && token.length < 16)) {
+  const adminSession = verifyAdminRequest(req);
+  if (!adminSession) {
     return res.status(401).json({ success: false, error: "Admin authorization required." });
   }
 
@@ -34,7 +46,7 @@ export default async function handler(req, res) {
       timestamp: now.toISOString(),
       severity: "INFO",
       event: "ADMIN_SESSION_ACTIVE",
-      detail: "Master workshop admin authenticated via PBKDF2"
+      detail: "Master workshop admin authenticated via signed HttpOnly session"
     }
   ];
 

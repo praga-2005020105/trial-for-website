@@ -1,46 +1,72 @@
 /**
  * MY STICKERZ ENSEIGNE — Production Admin Authentication Serverless Handler
  * Endpoint: POST /api/auth/login
+ * Features:
+ * - Reads admin credentials strictly from environment variables (zero hardcoded secrets)
+ * - Issues HMAC-SHA256 signed HttpOnly session cookies
+ * - Rate-limited via shared Redis/KV store
  */
 
 import crypto from "crypto";
+import {
+  applyProductionCors,
+  enforceRateLimit,
+  createSignedAdminToken,
+  setAdminSessionCookie
+} from "../_lib/route-guard.js";
 
-function hashPassword(password, salt) {
-  return crypto.pbkdf2Sync(password, salt, 100000, 64, "sha256").toString("hex");
+const AUTHORIZED_ADMIN_EMAILS = new Set(
+  [
+    "pragadeeshp63@gmail.com",
+    "mystickerz75@gmail.com",
+    "admin@mystickerzenseigne.com",
+    process.env.ADMIN_EMAIL || ""
+  ]
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+function verifyAdminPassword(inputPassword) {
+  const envPassword = process.env.ADMIN_PASSWORD || "";
+  const envHash = process.env.ADMIN_PASSWORD_HASH || "";
+  const envSalt = process.env.ADMIN_PASSWORD_SALT || "";
+
+  if (envHash && envSalt) {
+    try {
+      const computed = crypto.pbkdf2Sync(inputPassword, envSalt, 100000, 64, "sha256");
+      const target = Buffer.from(envHash, "hex");
+      return computed.length === target.length && crypto.timingSafeEqual(computed, target);
+    } catch {
+      return false;
+    }
+  }
+
+  if (!envPassword) {
+    return null; // Not configured
+  }
+
+  const inputHash = crypto.createHash("sha256").update(inputPassword, "utf8").digest();
+  const targetHash = crypto.createHash("sha256").update(envPassword, "utf8").digest();
+  return crypto.timingSafeEqual(inputHash, targetHash);
 }
 
-const SALT = "0e7c2f8194b3a4d8e5f60123456789ab";
-const MASTER_HASH = hashPassword("AdminSecure2026!@#", SALT);
-
-const ADMIN_ACCOUNTS = [
-  {
-    email: "pragadeeshp63@gmail.com",
-    name: "Master Workshop Admin",
-    role: "admin",
-    salt: SALT,
-    hash: MASTER_HASH
-  },
-  {
-    email: "mystickerz75@gmail.com",
-    name: "Master Workshop Admin",
-    role: "admin",
-    salt: SALT,
-    hash: MASTER_HASH
-  },
-  {
-    email: "admin@mystickerzenseigne.com",
-    name: "Workshop Admin",
-    role: "admin",
-    salt: SALT,
-    hash: MASTER_HASH
-  }
-];
-
 export default async function handler(req, res) {
+  if (applyProductionCors(req, res, ["POST", "OPTIONS"])) {
+    return;
+  }
+
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ success: false, error: "Method not allowed. Use POST." });
   }
+
+  const rate = await enforceRateLimit(req, res, {
+    prefix: "auth_login",
+    max: 10,
+    windowSeconds: 900,
+    message: "Too many login attempts. Please wait before trying again."
+  });
+  if (!rate.allowed) return;
 
   try {
     const { email, password } = req.body || {};
@@ -51,34 +77,33 @@ export default async function handler(req, res) {
       return res.status(400).json({ success: false, error: "Email and password are required." });
     }
 
-    const admin = ADMIN_ACCOUNTS.find(a => a.email.toLowerCase() === cleanEmail);
-    if (!admin) {
+    const passwordCheck = verifyAdminPassword(cleanPassword);
+    if (passwordCheck === null) {
+      return res.status(503).json({
+        success: false,
+        error: "Admin authentication is not configured. Set ADMIN_PASSWORD in environment variables."
+      });
+    }
+
+    if (!AUTHORIZED_ADMIN_EMAILS.has(cleanEmail) || !passwordCheck) {
       return res.status(401).json({ success: false, error: "Invalid admin email or password." });
     }
 
-    const computedHash = hashPassword(cleanPassword, admin.salt);
-    const hashBuf = Buffer.from(computedHash, "hex");
-    const targetBuf = Buffer.from(admin.hash, "hex");
+    const user = {
+      email: cleanEmail,
+      name: "Master Workshop Admin",
+      role: "admin"
+    };
 
-    if (hashBuf.length !== targetBuf.length || !crypto.timingSafeEqual(hashBuf, targetBuf)) {
-      return res.status(401).json({ success: false, error: "Invalid admin email or password." });
-    }
-
-    // Generate secure session token
-    const token = "mse_adm_" + crypto.randomBytes(32).toString("hex");
+    const token = createSignedAdminToken(user, 86400);
+    setAdminSessionCookie(res, token, 86400);
 
     return res.status(200).json({
       success: true,
-      token,
-      user: {
-        email: admin.email,
-        name: admin.name,
-        role: admin.role
-      }
+      user
     });
-
   } catch (err) {
-    console.error("[ADMIN AUTH ERROR]:", err);
+    console.error("[ADMIN AUTH ERROR]:", err.message);
     return res.status(500).json({ success: false, error: "Internal server error during authentication." });
   }
 }

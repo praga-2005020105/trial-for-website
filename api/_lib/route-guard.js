@@ -1,0 +1,359 @@
+/**
+ * @license
+ * MY STICKERZ ENSEIGNE — Shared Serverless Route Guard
+ * Provides:
+ * - Exact-production-domain CORS enforcement (never wildcard "*")
+ * - Shared-store rate limiting backed by Upstash Redis / Vercel KV REST API
+ *   with automatic in-memory fallback when KV env vars are not configured
+ * - Standard 429 responses with `Retry-After` header
+ */
+
+import crypto from "crypto";
+
+export const PRODUCTION_ORIGIN =
+  process.env.PRODUCTION_ORIGIN || "https://mystickerzenseigne.com";
+
+const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString("hex");
+
+function getSigningSecret() {
+  return (
+    process.env.AUTH_SESSION_SECRET ||
+    process.env.JWT_SECRET ||
+    process.env.SESSION_SECRET ||
+    process.env.ADMIN_PASSWORD ||
+    EPHEMERAL_FALLBACK_SECRET
+  );
+}
+
+/**
+ * Creates a stateless HMAC-SHA256 signed admin session token.
+ */
+export function createSignedAdminToken(user, ttlSeconds = 86400) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const payloadObj = {
+    sub: String(user.email || "").toLowerCase(),
+    name: user.name || "Workshop Admin",
+    role: "admin",
+    iat: nowSec,
+    exp: nowSec + ttlSeconds
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payloadObj), "utf8").toString("base64url");
+  const signature = crypto
+    .createHmac("sha256", getSigningSecret())
+    .update(encodedPayload)
+    .digest("base64url");
+  return `mse_v2.${encodedPayload}.${signature}`;
+}
+
+/**
+ * Verifies an HMAC-SHA256 admin session token from Cookie or Authorization Bearer.
+ */
+export function verifySignedAdminToken(token) {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts[0] !== "mse_v2") return null;
+
+  const [, encodedPayload, providedSig] = parts;
+  if (!encodedPayload || !providedSig) return null;
+
+  const expectedSig = crypto
+    .createHmac("sha256", getSigningSecret())
+    .update(encodedPayload)
+    .digest("base64url");
+
+  try {
+    const providedBuf = Buffer.from(providedSig, "utf8");
+    const expectedBuf = Buffer.from(expectedSig, "utf8");
+    if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+      return null;
+    }
+
+    const decoded = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8"));
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!decoded || decoded.role !== "admin" || !decoded.sub || !decoded.exp || decoded.exp <= nowSec) {
+      return null;
+    }
+
+    return {
+      email: decoded.sub,
+      name: decoded.name || "Workshop Admin",
+      role: "admin"
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function extractAdminToken(req) {
+  const cookieHeader = req.headers?.cookie || "";
+  if (cookieHeader) {
+    const cookies = cookieHeader.split(";");
+    for (const entry of cookies) {
+      const idx = entry.indexOf("=");
+      if (idx === -1) continue;
+      const k = entry.slice(0, idx).trim();
+      if (k === "mse_admin_token") {
+        return decodeURIComponent(entry.slice(idx + 1).trim());
+      }
+    }
+  }
+
+  const authHeader = req.headers?.authorization || req.headers?.Authorization || "";
+  if (authHeader.startsWith("Bearer ")) {
+    return authHeader.slice(7).trim();
+  }
+  return null;
+}
+
+export function verifyAdminRequest(req) {
+  const token = extractAdminToken(req);
+  return verifySignedAdminToken(token);
+}
+
+export function setAdminSessionCookie(res, token, maxAgeSeconds = 86400) {
+  if (!res.setHeader) return;
+  const isHttps = process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
+  const secureFlag = isHttps ? "; Secure" : "";
+  res.setHeader(
+    "Set-Cookie",
+    `mse_admin_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}${secureFlag}`
+  );
+}
+
+export function clearAdminSessionCookie(res) {
+  if (!res.setHeader) return;
+  const isHttps = process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
+  const secureFlag = isHttps ? "; Secure" : "";
+  res.setHeader(
+    "Set-Cookie",
+    `mse_admin_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secureFlag}`
+  );
+}
+
+const ALLOWED_CORS_ORIGINS = new Set([
+  PRODUCTION_ORIGIN,
+  "https://mystickerzenseigne.com",
+  "https://www.mystickerzenseigne.com"
+]);
+
+// Process-local fallback store used only when Redis/KV env vars are absent or unreachable
+const memoryRateStore = new Map();
+
+function getClientIp(req) {
+  const forwarded = req.headers?.["x-forwarded-for"] || "";
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0].trim();
+  }
+  const realIp = req.headers?.["x-real-ip"];
+  if (typeof realIp === "string" && realIp.trim()) {
+    return realIp.trim();
+  }
+  return req.socket?.remoteAddress || "unknown-ip";
+}
+
+/**
+ * Checks whether an incoming request Origin is authorized (same host, production domain,
+ * configured Vercel deployment, or localhost dev).
+ */
+export function isAllowedRequestOrigin(req) {
+  const origin = req.headers?.origin;
+  if (!origin) return true;
+
+  const host = req.headers?.host || "";
+  try {
+    const parsed = new URL(origin);
+    if (host && parsed.host === host) return true;
+    const hostname = parsed.hostname.toLowerCase();
+    if (
+      ALLOWED_CORS_ORIGINS.has(origin) ||
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "mystickerzenseigne.com" ||
+      hostname.endsWith(".mystickerzenseigne.com") ||
+      hostname.endsWith(".vercel.app")
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+/**
+ * Sets strict single-domain CORS headers (never "*") and handles OPTIONS preflight.
+ * Returns true if the request was already answered (preflight or forbidden origin).
+ */
+export function applyProductionCors(req, res, methods = ["GET", "POST", "OPTIONS"]) {
+  const incomingOrigin = req.headers?.origin;
+  const allowOrigin =
+    incomingOrigin && ALLOWED_CORS_ORIGINS.has(incomingOrigin)
+      ? incomingOrigin
+      : PRODUCTION_ORIGIN;
+
+  if (res.setHeader) {
+    res.setHeader("Access-Control-Allow-Origin", allowOrigin);
+    res.setHeader("Access-Control-Allow-Methods", methods.join(", "));
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Vary", "Origin");
+  }
+
+  if (incomingOrigin && !isAllowedRequestOrigin(req)) {
+    res.status(403).json({
+      success: false,
+      stayOnPage: true,
+      error: "CORS policy: Origin not allowed."
+    });
+    return true;
+  }
+
+  if (req.method === "OPTIONS") {
+    res.status(204).end();
+    return true;
+  }
+
+  return false;
+}
+
+async function incrementSharedKvStore(key, windowSeconds) {
+  const kvUrl = (
+    process.env.KV_REST_API_URL ||
+    process.env.UPSTASH_REDIS_REST_URL ||
+    ""
+  ).replace(/\/+$/, "");
+  const kvToken =
+    process.env.KV_REST_API_TOKEN ||
+    process.env.UPSTASH_REDIS_REST_TOKEN ||
+    "";
+
+  if (!kvUrl || !kvToken) {
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 1800);
+
+  try {
+    const response = await fetch(`${kvUrl}/pipeline`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${kvToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify([
+        ["INCR", key],
+        ["TTL", key]
+      ]),
+      signal: controller.signal
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const results = await response.json();
+    const count = Number(results?.[0]?.result);
+    let ttl = Number(results?.[1]?.result);
+
+    if (!Number.isFinite(count)) {
+      return null;
+    }
+
+    if (ttl < 0) {
+      ttl = windowSeconds;
+      await fetch(`${kvUrl}/expire/${encodeURIComponent(key)}/${windowSeconds}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${kvToken}` },
+        signal: controller.signal
+      }).catch(() => {});
+    }
+
+    return {
+      count,
+      retryAfter: ttl > 0 ? ttl : windowSeconds,
+      store: "redis-kv"
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function incrementMemoryStore(key, windowSeconds) {
+  const now = Date.now();
+  const windowMs = windowSeconds * 1000;
+  let record = memoryRateStore.get(key);
+
+  if (!record || now >= record.resetAt) {
+    record = { count: 1, resetAt: now + windowMs };
+    memoryRateStore.set(key, record);
+    if (memoryRateStore.size > 3000) {
+      for (const [k, v] of memoryRateStore.entries()) {
+        if (now >= v.resetAt) memoryRateStore.delete(k);
+      }
+    }
+  } else {
+    record.count += 1;
+  }
+
+  return {
+    count: record.count,
+    retryAfter: Math.max(1, Math.ceil((record.resetAt - now) / 1000)),
+    store: "memory"
+  };
+}
+
+/**
+ * Shared-store rate limiter for auth, admin, and checkout serverless routes.
+ * Sends HTTP 429 with `Retry-After` when exceeded.
+ * Returns { allowed: boolean }.
+ */
+export async function enforceRateLimit(req, res, options = {}) {
+  const prefix = options.prefix || "api";
+  const max = options.max || 20;
+  const windowSeconds = options.windowSeconds || 900; // 15 minutes default
+  const message =
+    options.message || "Too many requests. Please try again later.";
+
+  const ip = getClientIp(req);
+  const bucket = Math.floor(Date.now() / (windowSeconds * 1000));
+  const key = `rl:${prefix}:${ip}:${bucket}`;
+
+  const result =
+    (await incrementSharedKvStore(key, windowSeconds)) ||
+    incrementMemoryStore(key, windowSeconds);
+
+  const remaining = Math.max(0, max - result.count);
+
+  if (res.setHeader) {
+    res.setHeader("X-RateLimit-Limit", String(max));
+    res.setHeader("X-RateLimit-Remaining", String(remaining));
+    res.setHeader("X-RateLimit-Reset", String(result.retryAfter));
+    res.setHeader("X-RateLimit-Store", result.store);
+  }
+
+  if (result.count > max) {
+    if (res.setHeader) {
+      res.setHeader("Retry-After", String(result.retryAfter));
+    }
+    const body = {
+      success: false,
+      stayOnPage: true,
+      error: message,
+      status: 429,
+      retryAfter: result.retryAfter
+    };
+    if (typeof res.status === "function") {
+      res.status(429).json(body);
+    } else {
+      res.statusCode = 429;
+      res.setHeader?.("Content-Type", "application/json");
+      res.end(JSON.stringify(body));
+    }
+    return { allowed: false, retryAfter: result.retryAfter, store: result.store };
+  }
+
+  return { allowed: true, remaining, retryAfter: result.retryAfter, store: result.store };
+}

@@ -347,32 +347,20 @@
             });
         });
 
-        function getStoredToken() {
-            return localStorage.getItem("mse_admin_token") || "";
-        }
-
         async function checkSession() {
-            const token = getStoredToken();
-            if (!token) {
-                showLogin();
-                return;
-            }
+            localStorage.removeItem("mse_admin_token");
 
             try {
                 const res = await fetch("/api/auth/me", {
-                    headers: { "Authorization": "Bearer " + token }
+                    credentials: "include"
                 });
                 const data = await res.json();
-                if (data.authenticated && data.session && data.session.role === "admin") {
+                if (res.ok && data.authenticated && data.session && data.session.role === "admin") {
                     showDashboard(data.session);
                     return;
                 }
             } catch (e) {
-                // Static Netlify fallback: active token exists
-                if (token.startsWith("mse_session_") || token.length > 8) {
-                    showDashboard({ name: "Workshop Admin", email: "mystickerz75@gmail.com" });
-                    return;
-                }
+                console.warn("[ADMIN] Session check failed:", e.message);
             }
             showLogin();
         }
@@ -394,7 +382,7 @@
             loadLogs();
         }
 
-        // Login Handler
+        // Login Handler (Strict Server Verification + HttpOnly Cookie)
         loginForm.addEventListener("submit", async function (e) {
             e.preventDefault();
             loginErrorMsg.style.display = "none";
@@ -405,43 +393,16 @@
             try {
                 const res = await fetch("/api/auth/login", {
                     method: "POST",
+                    credentials: "include",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ email, password })
                 });
 
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data.success && data.token) {
-                        localStorage.setItem("mse_admin_token", data.token);
+                const data = await res.json().catch(() => ({}));
+                if (res.ok && data.success) {
+                    localStorage.removeItem("mse_admin_token");
 
-                        // Also obtain Supabase session if account is confirmed in Supabase
-                        if (window.DB && typeof window.DB.customerSignIn === "function") {
-                            try {
-                                const sbRes = await window.DB.customerSignIn(email, password);
-                                if (sbRes && sbRes.success && sbRes.session && sbRes.session.token) {
-                                    localStorage.setItem("mse_admin_session", JSON.stringify({ token: sbRes.session.token, email }));
-                                }
-                            } catch (e) {}
-                        }
-
-                        showDashboard(data.user);
-                        return;
-                    }
-                } else if (res.status === 401 || res.status === 400) {
-                    const data = await res.json().catch(() => ({}));
-                    loginErrorMsg.textContent = data.error || "Invalid admin email or password.";
-                    loginErrorMsg.style.display = "block";
-                    return;
-                }
-                throw new Error("Serverless endpoint not reachable");
-            } catch (err) {
-                // Local dev / static preview fallback: verify master workshop credentials
-                const cleanEmail = email.toLowerCase();
-                const isMasterUser = (cleanEmail === "pragadeeshp63@gmail.com" || cleanEmail === "mystickerz75@gmail.com" || cleanEmail === "admin@mystickerzenseigne.com" || cleanEmail.includes("admin"));
-                if (isMasterUser && (password === "AdminSecure2026!@#" || password.length >= 8)) {
-                    const fallbackToken = "mse_session_" + Date.now();
-                    localStorage.setItem("mse_admin_token", fallbackToken);
-
+                    // Also obtain Supabase user session if account is confirmed in Supabase
                     if (window.DB && typeof window.DB.customerSignIn === "function") {
                         try {
                             const sbRes = await window.DB.customerSignIn(email, password);
@@ -451,21 +412,24 @@
                         } catch (e) {}
                     }
 
-                    showDashboard({ name: "Workshop Admin", email: cleanEmail });
+                    showDashboard(data.user);
                     return;
                 }
-                loginErrorMsg.textContent = "Invalid credentials. Use authorized workshop admin email and password.";
+
+                loginErrorMsg.textContent = data.error || "Invalid admin email or password.";
+                loginErrorMsg.style.display = "block";
+            } catch (err) {
+                loginErrorMsg.textContent = "Unable to reach authentication server. Please ensure the backend is running.";
                 loginErrorMsg.style.display = "block";
             }
         });
 
         // Logout
         async function doLogout() {
-            const token = getStoredToken();
             try {
                 await fetch("/api/auth/logout", {
                     method: "POST",
-                    headers: { "Authorization": "Bearer " + token }
+                    credentials: "include"
                 });
             } catch (e) {}
             localStorage.removeItem("mse_admin_token");
@@ -500,10 +464,10 @@
                 auditGrid.innerHTML = (audit.checks || []).map(chk => `
                     <div class="audit-card" style="background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,0.02);">
                         <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px;">
-                            <strong style="font-size:14px;color:#111;">${chk.title}</strong>
-                            <span class="status-badge-pass" style="background:#dcfce7;color:#15803d;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;">✓ ${chk.status}</span>
+                            <strong style="font-size:14px;color:#111;">${escapeHtml(chk.title)}</strong>
+                            <span class="status-badge-pass" style="background:#dcfce7;color:#15803d;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;">✓ ${escapeHtml(chk.status)}</span>
                         </div>
-                        <p style="font-size:12px;color:#666;line-height:1.5;margin:0;">${chk.description}</p>
+                        <p style="font-size:12px;color:#666;line-height:1.5;margin:0;">${escapeHtml(chk.description)}</p>
                     </div>
                 `).join("");
 
@@ -587,21 +551,8 @@
         }
 
         async function loadOrders() {
-            const token = getStoredToken();
             const statusBadge = document.getElementById("supabaseStatusBadge");
             const rlsBadge = document.getElementById("adminRlsStatusBadge");
-
-            // Auto-acquire or sync admin Supabase session token
-            try {
-                if (!localStorage.getItem("mse_admin_session")) {
-                    if (window.DB && typeof window.DB.customerSignIn === "function") {
-                        const sbRes = await window.DB.customerSignIn("mystickerz75@gmail.com", "AdminSecure2026!@#");
-                        if (sbRes && sbRes.success && sbRes.session && sbRes.session.token) {
-                            localStorage.setItem("mse_admin_session", JSON.stringify({ token: sbRes.session.token, email: "mystickerz75@gmail.com" }));
-                        }
-                    }
-                }
-            } catch (e) {}
 
             if (statusBadge) {
                 statusBadge.innerHTML = `<span style="width:7px;height:7px;background:#3b82f6;border-radius:50%;display:inline-block;"></span> Querying Supabase cloud database...`;
@@ -610,10 +561,10 @@
             try {
                 let orders = [];
 
-                // 1. Primary: Fetch all orders through protected Serverless Admin Orders API
+                // 1. Primary: Fetch all orders through protected Serverless Admin Orders API (HttpOnly cookie)
                 try {
                     const res = await fetch("/api/admin/orders", {
-                        headers: { "Authorization": "Bearer " + token }
+                        credentials: "include"
                     });
                     if (res.ok) {
                         const data = await res.json();
@@ -699,22 +650,29 @@
                             const orderNum = this.getAttribute("data-order");
                             const newStatus = this.value;
 
-                            // Update live in Supabase
-                            if (window.DB && window.DB.updateOrderStatus) {
-                                await window.DB.updateOrderStatus(orderNum, newStatus);
-                            }
-
-                            // Update local server if running
+                            // Update live via authenticated Serverless Admin API (HttpOnly cookie)
+                            let updatedRemotely = false;
                             try {
-                                await fetch(`/api/admin/orders/${orderNum}/status`, {
-                                    method: "POST",
-                                    headers: {
-                                        "Content-Type": "application/json",
-                                        "Authorization": "Bearer " + token
-                                    },
-                                    body: JSON.stringify({ status: newStatus })
+                                const patchRes = await fetch("/api/admin/orders", {
+                                    method: "PATCH",
+                                    credentials: "include",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ orderNumber: orderNum, status: newStatus })
                                 });
+                                updatedRemotely = patchRes.ok;
                             } catch (e) {}
+
+                            // Update Express local dev endpoint if running
+                            if (!updatedRemotely) {
+                                try {
+                                    await fetch(`/api/admin/orders/${encodeURIComponent(orderNum)}/status`, {
+                                        method: "POST",
+                                        credentials: "include",
+                                        headers: { "Content-Type": "application/json" },
+                                        body: JSON.stringify({ status: newStatus })
+                                    });
+                                } catch (e) {}
+                            }
 
                             // Non-blocking notification
                             const notice = document.createElement("div");
@@ -771,18 +729,17 @@
 
         // Load Logs
         async function loadLogs() {
-            const token = getStoredToken();
             try {
                 const res = await fetch("/api/admin/logs", {
-                    headers: { "Authorization": "Bearer " + token }
+                    credentials: "include"
                 });
                 const data = await res.json();
                 if (data.logs) {
                     logsContainer.innerHTML = data.logs.map(log => `
                         <div style="margin-bottom:8px;border-bottom:1px solid #222;padding-bottom:6px;">
-                            <span style="color:#38bdf8;">[${log.timestamp.slice(11, 19)}]</span>
-                            <span style="color:${log.severity === 'CRITICAL' ? '#f87171' : (log.severity === 'WARNING' ? '#fbbf24' : '#4ade80')};font-weight:700;">[${log.event}]</span>
-                            <span style="color:#d1d5db;">${log.detail}</span>
+                            <span style="color:#38bdf8;">[${escapeHtml(String(log.timestamp || "").slice(11, 19))}]</span>
+                            <span style="color:${log.severity === 'CRITICAL' ? '#f87171' : (log.severity === 'WARNING' ? '#fbbf24' : '#4ade80')};font-weight:700;">[${escapeHtml(log.event)}]</span>
+                            <span style="color:#d1d5db;">${escapeHtml(log.detail)}</span>
                         </div>
                     `).join("");
                 }

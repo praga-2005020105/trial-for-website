@@ -10,66 +10,10 @@
  */
 
 import Stripe from "stripe";
+import { applyProductionCors, enforceRateLimit } from "../_lib/route-guard.js";
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY || "";
 const stripe = stripeSecretKey ? new Stripe(stripeSecretKey) : null;
-
-// In-memory serverless rate limiter (max 15 attempts per 10 minutes per IP)
-const checkoutAttempts = new Map();
-const RATE_WINDOW_MS = 10 * 60 * 1000;
-const RATE_MAX_REQUESTS = 15;
-
-function checkCheckoutRateLimit(req) {
-  const forwarded = req.headers["x-forwarded-for"] || "";
-  const ip = (typeof forwarded === "string" ? forwarded.split(",")[0].trim() : "") ||
-    req.socket?.remoteAddress ||
-    "unknown";
-
-  const now = Date.now();
-  const record = checkoutAttempts.get(ip);
-
-  if (!record || now - record.windowStart > RATE_WINDOW_MS) {
-    checkoutAttempts.set(ip, { windowStart: now, count: 1 });
-    // Prevent unbounded map growth across warm invocations
-    if (checkoutAttempts.size > 2000) {
-      for (const [k, v] of checkoutAttempts.entries()) {
-        if (now - v.windowStart > RATE_WINDOW_MS) checkoutAttempts.delete(k);
-      }
-    }
-    return { allowed: true };
-  }
-
-  record.count += 1;
-  if (record.count > RATE_MAX_REQUESTS) {
-    return { allowed: false };
-  }
-  return { allowed: true };
-}
-
-function isAllowedOrigin(req) {
-  const origin = req.headers.origin;
-  if (!origin) return true; // Same-origin or server call without Origin header
-
-  const host = req.headers.host || "";
-  try {
-    const parsed = new URL(origin);
-    if (host && parsed.host === host) return true;
-    const hostname = parsed.hostname.toLowerCase();
-    if (
-      hostname === "localhost" ||
-      hostname === "127.0.0.1" ||
-      hostname === "mystickerzenseigne.com" ||
-      hostname.endsWith(".mystickerzenseigne.com") ||
-      hostname === "mystickerzenseigne.netlify.app" ||
-      hostname.endsWith(".vercel.app")
-    ) {
-      return true;
-    }
-  } catch {
-    return false;
-  }
-  return false;
-}
 
 // Base catalogue pricing table (EUR HT)
 const CATALOG_BASE_PRICES = {
@@ -157,6 +101,10 @@ function verifyOrderPricing(items, clientTotal) {
 }
 
 export default async function handler(req, res) {
+  if (applyProductionCors(req, res, ["POST", "OPTIONS"])) {
+    return;
+  }
+
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({
@@ -165,22 +113,13 @@ export default async function handler(req, res) {
     });
   }
 
-  if (!isAllowedOrigin(req)) {
-    return res.status(403).json({
-      success: false,
-      stayOnPage: true,
-      error: "Origin not permitted for checkout requests."
-    });
-  }
-
-  const rate = checkCheckoutRateLimit(req);
-  if (!rate.allowed) {
-    return res.status(429).json({
-      success: false,
-      stayOnPage: true,
-      error: "Too many checkout attempts. Please wait a few minutes before retrying."
-    });
-  }
+  const rate = await enforceRateLimit(req, res, {
+    prefix: "checkout_process",
+    max: 15,
+    windowSeconds: 600,
+    message: "Too many checkout attempts. Please wait a few minutes before retrying."
+  });
+  if (!rate.allowed) return;
 
   try {
     const {

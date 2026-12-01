@@ -103,7 +103,10 @@ export async function handleApiRequest(req, res) {
       }
 
       const user = adminUsers.find((u) => u.email === email);
-      if (!user) {
+      if (!user || !user.passwordHash || !user.passwordSalt) {
+        if (!process.env.ADMIN_PASSWORD) {
+          return sendJson(res, 503, { error: "Admin authentication not configured. Set ADMIN_PASSWORD in environment." });
+        }
         logSecurityEvent("AUTH_FAIL", `Unknown admin email attempted: ${email}`, "WARNING");
         return sendJson(res, 401, { error: "Invalid email or password" });
       }
@@ -118,10 +121,9 @@ export async function handleApiRequest(req, res) {
       const session = createSession(user, ip);
       logSecurityEvent("AUTH_SUCCESS", `Admin user ${user.email} authenticated successfully`, "INFO");
 
-      res.setHeader("Set-Cookie", `mse_auth_token=${session.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400`);
+      res.setHeader("Set-Cookie", `mse_admin_token=${encodeURIComponent(session.token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400`);
       return sendJson(res, 200, {
         success: true,
-        token: session.token,
         user: { id: user.id, email: user.email, name: user.name, role: user.role }
       });
     });
@@ -233,33 +235,38 @@ export async function handleApiRequest(req, res) {
     });
   }
 
-  // 5d. Customer OAuth Handler (Google, GitHub, Apple)
+  // 5d. Customer OAuth Handler (Disabled in production unless verified via Supabase OAuth)
   if (pathname === "/api/auth/customer/oauth" && method === "POST") {
-    const body = await parseJsonBody(req);
-    const provider = String(body.provider || "google").toLowerCase();
-    const mockEmail = `client.${provider}@mystickerzenseigne.com`;
+    return strictFormRateLimiter(req, res, async () => {
+      if (process.env.ALLOW_DEV_MOCK_OAUTH !== "true" || process.env.NODE_ENV === "production") {
+        return sendJson(res, 403, { error: "Direct mock OAuth disabled. Use Supabase OAuth authentication." });
+      }
+      const body = await parseJsonBody(req);
+      const provider = String(body.provider || "google").toLowerCase();
+      const mockEmail = `client.${provider}@mystickerzenseigne.com`;
 
-    let customer = customerUsers.find((u) => u.email === mockEmail);
-    if (!customer) {
-      customer = {
-        id: `cust-oauth-${provider}-${Date.now().toString(36)}`,
-        email: mockEmail,
-        name: `${provider.charAt(0).toUpperCase() + provider.slice(1)} Verified Client`,
-        role: "customer",
-        phone: "",
-        createdAt: new Date().toISOString()
-      };
-      customerUsers.push(customer);
-    }
+      let customer = customerUsers.find((u) => u.email === mockEmail);
+      if (!customer) {
+        customer = {
+          id: `cust-oauth-${provider}-${Date.now().toString(36)}`,
+          email: mockEmail,
+          name: `${provider.charAt(0).toUpperCase() + provider.slice(1)} Verified Client`,
+          role: "customer",
+          phone: "",
+          createdAt: new Date().toISOString()
+        };
+        customerUsers.push(customer);
+      }
 
-    const ip = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "";
-    const session = createSession(customer, ip, 30 * 24 * 60 * 60 * 1000);
-    logSecurityEvent("OAUTH_AUTH_SUCCESS", `Customer logged in via ${provider}: ${customer.email}`, "INFO");
+      const ip = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "";
+      const session = createSession(customer, ip, 30 * 24 * 60 * 60 * 1000);
+      logSecurityEvent("OAUTH_AUTH_SUCCESS", `Customer logged in via ${provider}: ${customer.email}`, "INFO");
 
-    return sendJson(res, 200, {
-      success: true,
-      user: { id: customer.id, email: customer.email, fullName: customer.name, role: customer.role },
-      session
+      return sendJson(res, 200, {
+        success: true,
+        user: { id: customer.id, email: customer.email, fullName: customer.name, role: customer.role },
+        session
+      });
     });
   }
 
@@ -285,51 +292,59 @@ export async function handleApiRequest(req, res) {
 
   // 6. Current User Session Check
   if (pathname === "/api/auth/me" && method === "GET") {
-    const token = getAuthToken(req);
-    const session = getSession(token);
-    if (!session) {
-      return sendJson(res, 401, { authenticated: false });
-    }
-    return sendJson(res, 200, { authenticated: true, session });
+    return strictFormRateLimiter(req, res, () => {
+      const token = getAuthToken(req);
+      const session = getSession(token);
+      if (!session) {
+        return sendJson(res, 401, { authenticated: false });
+      }
+      return sendJson(res, 200, { authenticated: true, session });
+    });
   }
 
   // 7. Protected Admin Orders Endpoint
   if (pathname === "/api/admin/orders" && method === "GET") {
-    const token = getAuthToken(req);
-    const session = getSession(token);
-    if (!session || session.role !== "admin") {
-      logSecurityEvent("UNAUTHORIZED_ADMIN_ACCESS", `Unauthorized attempt to fetch admin orders from IP: ${req.socket?.remoteAddress}`, "WARNING");
-      return sendJson(res, 401, { error: "Admin authorization required" });
-    }
-    return sendJson(res, 200, { orders: orderDatabase, total: orderDatabase.length });
+    return strictFormRateLimiter(req, res, () => {
+      const token = getAuthToken(req);
+      const session = getSession(token);
+      if (!session || session.role !== "admin") {
+        logSecurityEvent("UNAUTHORIZED_ADMIN_ACCESS", `Unauthorized attempt to fetch admin orders from IP: ${req.socket?.remoteAddress}`, "WARNING");
+        return sendJson(res, 401, { error: "Admin authorization required" });
+      }
+      return sendJson(res, 200, { orders: orderDatabase, total: orderDatabase.length });
+    });
   }
 
   // 8. Protected Admin Update Order Status
   if (pathname.startsWith("/api/admin/orders/") && pathname.endsWith("/status") && method === "POST") {
-    const token = getAuthToken(req);
-    const session = getSession(token);
-    if (!session || session.role !== "admin") {
-      return sendJson(res, 401, { error: "Admin authorization required" });
-    }
-    const orderNum = pathname.split("/")[4];
-    const body = await parseJsonBody(req);
-    const order = orderDatabase.find((o) => o.orderNumber === orderNum);
-    if (!order) {
-      return sendJson(res, 404, { error: "Order not found" });
-    }
-    order.status = sanitizePayload(body.status) || order.status;
-    logSecurityEvent("ORDER_STATUS_UPDATE", `Order ${orderNum} status changed to ${order.status}`, "INFO");
-    return sendJson(res, 200, { success: true, order });
+    return strictFormRateLimiter(req, res, async () => {
+      const token = getAuthToken(req);
+      const session = getSession(token);
+      if (!session || session.role !== "admin") {
+        return sendJson(res, 401, { error: "Admin authorization required" });
+      }
+      const orderNum = pathname.split("/")[4];
+      const body = await parseJsonBody(req);
+      const order = orderDatabase.find((o) => o.orderNumber === orderNum);
+      if (!order) {
+        return sendJson(res, 404, { error: "Order not found" });
+      }
+      order.status = sanitizePayload(body.status) || order.status;
+      logSecurityEvent("ORDER_STATUS_UPDATE", `Order ${orderNum} status changed to ${order.status}`, "INFO");
+      return sendJson(res, 200, { success: true, order });
+    });
   }
 
   // 9. Protected Admin Audit Logs Endpoint
   if (pathname === "/api/admin/logs" && method === "GET") {
-    const token = getAuthToken(req);
-    const session = getSession(token);
-    if (!session || session.role !== "admin") {
-      return sendJson(res, 401, { error: "Admin authorization required" });
-    }
-    return sendJson(res, 200, { logs: auditLogs });
+    return strictFormRateLimiter(req, res, () => {
+      const token = getAuthToken(req);
+      const session = getSession(token);
+      if (!session || session.role !== "admin") {
+        return sendJson(res, 401, { error: "Admin authorization required" });
+      }
+      return sendJson(res, 200, { logs: auditLogs });
+    });
   }
 
   // 10. Contact Form with Sanitization & Anti-Injection
