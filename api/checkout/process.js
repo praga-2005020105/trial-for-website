@@ -1,26 +1,77 @@
 /**
  * @license
- * MY STICKERZ ENSEIGNE — Production Stripe Payment Serverless Handler
+ * MY STICKERZ ENSEIGNE — Hardened Stripe PaymentIntent Serverless Handler
  * Endpoint: POST /api/checkout/process
  * Features:
- * - Real Stripe Charge & PaymentIntent processing in Euros (€)
- * - Automatic Fallback / Mock Simulation when test keys are used
- * - Rate limited and input-sanitized
+ * - Stripe PaymentIntents with 3D Secure (SCA) support in Euros (€)
+ * - Fail-closed in production when live Stripe keys are not configured
+ * - Server-side pricing verification (authoritative subtotal, shipping, 20% TVA)
+ * - Origin lockdown & per-IP rate limiting for serverless protection
  */
 
 import Stripe from "stripe";
 
-// Initialize Stripe instance with environment secret key or test fallback
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY || "";
-let stripe = null;
+const stripe = stripeSecretKey ? new Stripe(stripeSecretKey) : null;
 
-if (stripeSecretKey) {
-  stripe = new Stripe(stripeSecretKey, {
-    apiVersion: "2023-10-16"
-  });
+// In-memory serverless rate limiter (max 15 attempts per 10 minutes per IP)
+const checkoutAttempts = new Map();
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+const RATE_MAX_REQUESTS = 15;
+
+function checkCheckoutRateLimit(req) {
+  const forwarded = req.headers["x-forwarded-for"] || "";
+  const ip = (typeof forwarded === "string" ? forwarded.split(",")[0].trim() : "") ||
+    req.socket?.remoteAddress ||
+    "unknown";
+
+  const now = Date.now();
+  const record = checkoutAttempts.get(ip);
+
+  if (!record || now - record.windowStart > RATE_WINDOW_MS) {
+    checkoutAttempts.set(ip, { windowStart: now, count: 1 });
+    // Prevent unbounded map growth across warm invocations
+    if (checkoutAttempts.size > 2000) {
+      for (const [k, v] of checkoutAttempts.entries()) {
+        if (now - v.windowStart > RATE_WINDOW_MS) checkoutAttempts.delete(k);
+      }
+    }
+    return { allowed: true };
+  }
+
+  record.count += 1;
+  if (record.count > RATE_MAX_REQUESTS) {
+    return { allowed: false };
+  }
+  return { allowed: true };
 }
 
-// Base catalogue pricing table (EUR)
+function isAllowedOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true; // Same-origin or server call without Origin header
+
+  const host = req.headers.host || "";
+  try {
+    const parsed = new URL(origin);
+    if (host && parsed.host === host) return true;
+    const hostname = parsed.hostname.toLowerCase();
+    if (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "mystickerzenseigne.com" ||
+      hostname.endsWith(".mystickerzenseigne.com") ||
+      hostname === "mystickerzenseigne.netlify.app" ||
+      hostname.endsWith(".vercel.app")
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+// Base catalogue pricing table (EUR HT)
 const CATALOG_BASE_PRICES = {
   "neon-signs": 350,
   "business-signs": 100,
@@ -44,37 +95,37 @@ const CATALOG_BASE_PRICES = {
 
 /**
  * Recalculate and verify cart subtotal, shipping, TVA (20%), and total.
- * Guards against client-side tampering of payment totals.
+ * Always enforces server-computed totals to guard against client tampering.
  */
 function verifyOrderPricing(items, clientTotal) {
-  if (!Array.isArray(items) || items.length === 0) {
+  if (!Array.isArray(items) || items.length === 0 || items.length > 50) {
     return {
       isValid: false,
-      error: "Cart is empty or invalid.",
+      error: "Cart is empty or exceeds item limits.",
       subtotal: 0,
       shipping: 0,
       tva: 0,
-      total: 0,
+      verifiedTotal: 0,
       finalTotal: 0
     };
   }
 
   let subtotal = 0;
   for (const item of items) {
-    const qty = Math.max(1, parseInt(item.quantity || 1, 10));
-    let price = Number(item.price) || 0;
+    const qty = Math.min(1000, Math.max(1, parseInt(item?.quantity || 1, 10) || 1));
+    let price = Number(item?.price);
+    if (!Number.isFinite(price) || price < 0) price = 0;
 
-    // Check if standard catalog product without custom dimensions or customizer
     const isCustom = Boolean(
-      item.customSize ||
-      item.isCustom ||
-      item.customizer ||
-      item.customText ||
-      item.text ||
-      (item.options && Object.keys(item.options).length > 0)
+      item?.customSize ||
+      item?.isCustom ||
+      item?.customizer ||
+      item?.customText ||
+      item?.text ||
+      (item?.options && Object.keys(item.options).length > 0)
     );
 
-    if (item.id && CATALOG_BASE_PRICES[item.id] && !isCustom) {
+    if (item?.id && CATALOG_BASE_PRICES[item.id] && !isCustom) {
       if (price < CATALOG_BASE_PRICES[item.id]) {
         price = CATALOG_BASE_PRICES[item.id];
       }
@@ -92,7 +143,6 @@ function verifyOrderPricing(items, clientTotal) {
   const tva = (subtotal + shipping) * 0.20;
   const verifiedTotal = Number((subtotal + shipping + tva).toFixed(2));
 
-  // Verify client total: allow minor roundoff up to €1.00
   const cTotal = Number(clientTotal) || 0;
   const isSevereUnderpayment = cTotal > 0 && (verifiedTotal - cTotal) > 1.00;
 
@@ -102,12 +152,11 @@ function verifyOrderPricing(items, clientTotal) {
     shipping,
     tva: Number(tva.toFixed(2)),
     verifiedTotal,
-    finalTotal: isSevereUnderpayment ? verifiedTotal : (cTotal > 0 ? cTotal : verifiedTotal)
+    finalTotal: verifiedTotal
   };
 }
 
 export default async function handler(req, res) {
-  // Enforce POST method
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({
@@ -116,24 +165,87 @@ export default async function handler(req, res) {
     });
   }
 
-  try {
-    const { customer, items, total, payment, stripeToken, cardNumber } = req.body || {};
+  if (!isAllowedOrigin(req)) {
+    return res.status(403).json({
+      success: false,
+      stayOnPage: true,
+      error: "Origin not permitted for checkout requests."
+    });
+  }
 
-    // 1. Basic validation
-    if (!customer || !customer.email) {
+  const rate = checkCheckoutRateLimit(req);
+  if (!rate.allowed) {
+    return res.status(429).json({
+      success: false,
+      stayOnPage: true,
+      error: "Too many checkout attempts. Please wait a few minutes before retrying."
+    });
+  }
+
+  try {
+    const {
+      action,
+      customer,
+      items,
+      total,
+      payment,
+      paymentMethodId,
+      paymentIntentId,
+      stripeToken,
+      cardNumber
+    } = req.body || {};
+
+    // 1. Validate customer email format
+    const email = typeof customer?.email === "string" ? customer.email.trim().toLowerCase() : "";
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({
         success: false,
-        error: "Missing required customer email."
+        stayOnPage: true,
+        error: "Please enter a valid customer email address."
       });
     }
 
-    // 2. Server-side price calculation & integrity verification
+    // 2. Confirm 3D Secure PaymentIntent completion after client handleNextAction
+    if (action === "verify_intent") {
+      if (!stripe || !paymentIntentId) {
+        return res.status(400).json({
+          success: false,
+          error: "Missing Stripe PaymentIntent verification reference."
+        });
+      }
+
+      try {
+        const intent = await stripe.paymentIntents.retrieve(String(paymentIntentId));
+        if (intent.status === "succeeded") {
+          return res.status(200).json({
+            success: true,
+            orderNumber: intent.metadata?.orderNumber || ("ORD-" + Date.now().toString(36).toUpperCase()),
+            paymentIntentId: intent.id,
+            chargeId: intent.latest_charge,
+            message: "Payment verified after 3D Secure authentication."
+          });
+        }
+        return res.status(402).json({
+          success: false,
+          error: `3D Secure authentication did not complete (status: ${intent.status}). Please retry or use another card.`
+        });
+      } catch (verifyErr) {
+        console.error("[STRIPE 3DS VERIFY ERROR]", verifyErr.message);
+        return res.status(402).json({
+          success: false,
+          error: verifyErr.message || "3D Secure payment verification failed."
+        });
+      }
+    }
+
+    // 3. Server-side price calculation & integrity verification
     const pricing = verifyOrderPricing(items, total);
     if (!pricing.isValid) {
-      console.warn(`[SECURITY ALERT] Price mismatch detected for ${customer.email}: submitted €${total}, verified €${pricing.verifiedTotal}`);
+      console.warn(`[SECURITY ALERT] Price mismatch detected for ${email}: submitted €${total}, verified €${pricing.verifiedTotal}`);
       return res.status(400).json({
         success: false,
-        error: "Price verification failed. The submitted order total does not match the cart contents. Please refresh and try again."
+        stayOnPage: true,
+        error: "Price verification failed. The submitted order total does not match your cart items. Please refresh and try again."
       });
     }
 
@@ -141,48 +253,88 @@ export default async function handler(req, res) {
     const finalAmount = pricing.finalTotal;
     const amountInCents = Math.round(finalAmount * 100);
 
-    // 3. Direct Workshop Order (WhatsApp) or In-Store
+    // 4. Direct Workshop Order (WhatsApp) or In-Store
     if (payment === "whatsapp" || payment === "store") {
       return res.status(200).json({
         success: true,
         orderNumber,
-        verifiedTotal: pricing.finalTotal,
+        verifiedTotal: finalAmount,
         status: "Pending BAT",
         message: "Order placed for direct workshop confirmation."
       });
     }
 
-    // 4. Real Stripe Payment Processing (when STRIPE_SECRET_KEY is configured)
-    if (stripe && stripeToken) {
+    // 5. Block unimplemented PayPal gateway cleanly
+    if (payment === "paypal") {
+      return res.status(503).json({
+        success: false,
+        stayOnPage: true,
+        error: "PayPal online checkout is not yet activated. Please choose Credit / Debit Card or Direct Workshop Order (WhatsApp)."
+      });
+    }
+
+    // 6. Real Stripe PaymentIntent Processing (with 3D Secure / SCA support)
+    if (stripe) {
+      if (!paymentMethodId && !stripeToken) {
+        return res.status(400).json({
+          success: false,
+          stayOnPage: true,
+          error: "Missing encrypted payment token from Stripe. Please re-enter your card details."
+        });
+      }
+
       try {
-        const charge = await stripe.charges.create({
-          amount: amountInCents > 50 ? amountInCents : 100, // minimum €0.50
+        const intentParams = {
+          amount: amountInCents > 50 ? amountInCents : 100,
           currency: "eur",
-          source: stripeToken,
+          payment_method_types: ["card"],
+          confirm: true,
           description: `Commande ${orderNumber} — Atelier MY STICKERZ ENSEIGNE`,
-          receipt_email: customer.email,
+          receipt_email: email,
           metadata: {
             orderNumber,
-            customerName: `${customer.firstName || ""} ${customer.lastName || ""}`.trim(),
-            customerPhone: customer.phone || "",
-            itemCount: Array.isArray(items) ? items.length : 1
+            customerName: `${customer.firstName || ""} ${customer.lastName || ""}`.trim().slice(0, 100),
+            customerPhone: String(customer.phone || "").slice(0, 40),
+            itemCount: String(Array.isArray(items) ? items.length : 1)
           }
-        });
+        };
 
-        if (charge.paid) {
+        if (paymentMethodId) {
+          intentParams.payment_method = String(paymentMethodId);
+        } else if (stripeToken) {
+          intentParams.payment_method_data = {
+            type: "card",
+            card: { token: String(stripeToken) }
+          };
+        }
+
+        const paymentIntent = await stripe.paymentIntents.create(intentParams);
+
+        if (paymentIntent.status === "requires_action" || paymentIntent.status === "requires_confirmation") {
+          return res.status(200).json({
+            success: false,
+            requiresAction: true,
+            clientSecret: paymentIntent.client_secret,
+            paymentIntentId: paymentIntent.id,
+            orderNumber
+          });
+        }
+
+        if (paymentIntent.status === "succeeded") {
           return res.status(200).json({
             success: true,
             orderNumber,
-            chargeId: charge.id,
-            receiptUrl: charge.receipt_url,
+            verifiedTotal: finalAmount,
+            paymentIntentId: paymentIntent.id,
+            chargeId: paymentIntent.latest_charge,
             message: "Payment captured successfully via Stripe."
           });
-        } else {
-          return res.status(402).json({
-            success: false,
-            error: "Payment could not be completed by your bank. Please retry or use another card."
-          });
         }
+
+        return res.status(402).json({
+          success: false,
+          error: "Payment could not be completed by your bank. Please retry or use another card."
+        });
       } catch (stripeErr) {
         console.error("[STRIPE ERROR]", stripeErr.message);
         return res.status(402).json({
@@ -192,26 +344,39 @@ export default async function handler(req, res) {
       }
     }
 
-    // 4. Test / Simulator Mode (When Stripe keys are in test mode or card ends in 0002)
-    if (cardNumber && cardNumber.endsWith("0002")) {
+    // 7. Fail-Closed in Production when STRIPE_SECRET_KEY is not configured
+    const isProduction = process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
+    if (isProduction) {
+      return res.status(503).json({
+        success: false,
+        stayOnPage: true,
+        paymentNotConfigured: true,
+        error: "Online card checkout is pending Stripe activation. No payment was taken — please select 'Direct Workshop Order (WhatsApp)' to confirm your order safely."
+      });
+    }
+
+    // 8. Local Non-Production Test Failure Simulation
+    if (cardNumber && String(cardNumber).endsWith("0002")) {
       return res.status(402).json({
         success: false,
         error: "Transaction declined (Test Failure Simulation)."
       });
     }
 
-    // Approved simulation
+    // Local development mock fallback (only outside production)
     return res.status(200).json({
       success: true,
       orderNumber,
-      message: "Order successfully authorized (Test Gateway / Verified)."
+      verifiedTotal: finalAmount,
+      testMode: true,
+      message: "Order authorized in local development mode (STRIPE_SECRET_KEY not set)."
     });
-
   } catch (error) {
     console.error("[CHECKOUT PROCESS ERROR]", error);
     return res.status(500).json({
       success: false,
-      error: "An unexpected error occurred while securing your payment."
+      stayOnPage: true,
+      error: "An unexpected error occurred while securing your payment. Please try again."
     });
   }
 }

@@ -365,45 +365,121 @@ export async function handleApiRequest(req, res) {
     });
   }
 
-  // 12. Checkout Order Processing with Stripe Integration & Diagnostics
+  // 12. Checkout Order Processing with Stripe PaymentIntent Integration & Diagnostics
   if (pathname === "/api/checkout/process" && method === "POST") {
     return strictFormRateLimiter(req, res, async () => {
       const rawOrder = await parseJsonBody(req);
       const order = sanitizePayload(rawOrder);
-      const { stripeToken, payment, total, items } = rawOrder;
+      const { action, paymentMethodId, paymentIntentId, stripeToken, payment, total, items } = rawOrder;
+      const stripeKey = process.env.STRIPE_SECRET_KEY;
 
-      // Server-side price integrity check
-      let computedSubtotal = 0;
-      if (Array.isArray(items)) {
-        for (const it of items) {
-          const qty = Math.max(1, parseInt(it.quantity || 1, 10));
-          const p = Math.max(10, Number(it.price) || 0);
-          computedSubtotal += p * qty;
+      // 3D Secure verification step after handleNextAction
+      if (action === "verify_intent") {
+        if (!stripeKey || !paymentIntentId) {
+          return sendJson(res, 400, { success: false, error: "Missing PaymentIntent verification details." });
         }
+        try {
+          const { default: Stripe } = await import("stripe");
+          const stripe = new Stripe(stripeKey);
+          const intent = await stripe.paymentIntents.retrieve(String(paymentIntentId));
+          if (intent.status === "succeeded") {
+            return sendJson(res, 200, {
+              success: true,
+              orderNumber: intent.metadata?.orderNumber || ("ORD-" + Date.now().toString(36).toUpperCase()),
+              paymentIntentId: intent.id,
+              chargeId: intent.latest_charge,
+              redirectUrl: "success.html"
+            });
+          }
+          return sendJson(res, 402, {
+            success: false,
+            error: `3D Secure authentication incomplete (${intent.status}). Please retry.`,
+            redirectUrl: "payment-failed.html"
+          });
+        } catch (verifyErr) {
+          logSecurityEvent("STRIPE_3DS_ERROR", verifyErr.message, "WARNING");
+          return sendJson(res, 402, {
+            success: false,
+            error: verifyErr.message || "Payment verification failed.",
+            redirectUrl: "payment-failed.html"
+          });
+        }
+      }
+
+      // Server-side price integrity check (always authoritative)
+      let computedSubtotal = 0;
+      if (!Array.isArray(items) || items.length === 0 || items.length > 50) {
+        return sendJson(res, 400, { success: false, stayOnPage: true, error: "Cart is empty or invalid." });
+      }
+      for (const it of items) {
+        const qty = Math.min(1000, Math.max(1, parseInt(it?.quantity || 1, 10) || 1));
+        const p = Math.max(10, Number(it?.price) || 0);
+        computedSubtotal += p * qty;
       }
       const computedShipping = computedSubtotal > 0 ? 10 : 0;
       const verifiedTotal = Number(((computedSubtotal + computedShipping) * 1.20).toFixed(2));
       const clientTotal = Number(total || 0);
-      const isSevereUnderpayment = clientTotal > 0 && (verifiedTotal - clientTotal) > 1.00;
-      const finalTotal = isSevereUnderpayment ? verifiedTotal : (clientTotal > 0 ? clientTotal : verifiedTotal);
+      if (clientTotal > 0 && (verifiedTotal - clientTotal) > 1.00) {
+        logSecurityEvent("PRICE_MISMATCH", `Client total €${clientTotal} < verified €${verifiedTotal}`, "WARNING");
+        return sendJson(res, 400, {
+          success: false,
+          stayOnPage: true,
+          error: "Price verification failed. Please refresh and try again."
+        });
+      }
+      const finalTotal = verifiedTotal;
 
-      // Real Stripe Processing (if STRIPE_SECRET_KEY is defined in environment)
-      const stripeKey = process.env.STRIPE_SECRET_KEY;
-      if (stripeKey && stripeToken && payment === "card") {
+      if (payment === "paypal") {
+        return sendJson(res, 503, {
+          success: false,
+          stayOnPage: true,
+          error: "PayPal online checkout is not yet activated. Please choose Credit / Debit Card or Direct Workshop Order (WhatsApp)."
+        });
+      }
+
+      const orderNum = order.orderNumber || "ORD-" + Date.now().toString(36).toUpperCase();
+
+      // Real Stripe PaymentIntent Processing (if STRIPE_SECRET_KEY is defined in environment)
+      if (stripeKey && payment === "card") {
+        if (!paymentMethodId && !stripeToken) {
+          return sendJson(res, 400, {
+            success: false,
+            stayOnPage: true,
+            error: "Missing encrypted payment token from Stripe."
+          });
+        }
         try {
           const { default: Stripe } = await import("stripe");
-          const stripe = new Stripe(stripeKey, { apiVersion: "2023-10-16" });
+          const stripe = new Stripe(stripeKey);
           const amountInCents = Math.round(finalTotal * 100);
 
-          const charge = await stripe.charges.create({
+          const intentParams = {
             amount: amountInCents > 50 ? amountInCents : 100,
             currency: "eur",
-            source: stripeToken,
-            description: `Commande ${order.orderNumber || "MSE"} — Atelier MY STICKERZ ENSEIGNE`,
+            payment_method_types: ["card"],
+            confirm: true,
+            description: `Commande ${orderNum} — Atelier MY STICKERZ ENSEIGNE`,
             receipt_email: order.customer?.email
-          });
+          };
+          if (paymentMethodId) {
+            intentParams.payment_method = String(paymentMethodId);
+          } else if (stripeToken) {
+            intentParams.payment_method_data = { type: "card", card: { token: String(stripeToken) } };
+          }
 
-          if (!charge.paid) {
+          const paymentIntent = await stripe.paymentIntents.create(intentParams);
+
+          if (paymentIntent.status === "requires_action" || paymentIntent.status === "requires_confirmation") {
+            return sendJson(res, 200, {
+              success: false,
+              requiresAction: true,
+              clientSecret: paymentIntent.client_secret,
+              paymentIntentId: paymentIntent.id,
+              orderNumber: orderNum
+            });
+          }
+
+          if (paymentIntent.status !== "succeeded") {
             logSecurityEvent("STRIPE_DECLINE", `Card declined for ${order.customer?.email}`, "WARNING");
             return sendJson(res, 402, {
               success: false,
@@ -419,9 +495,16 @@ export async function handleApiRequest(req, res) {
             redirectUrl: "payment-failed.html"
           });
         }
+      } else if (!stripeKey && payment === "card" && process.env.NODE_ENV === "production") {
+        return sendJson(res, 503, {
+          success: false,
+          stayOnPage: true,
+          paymentNotConfigured: true,
+          error: "Online card checkout is pending Stripe activation. Please select 'Direct Workshop Order (WhatsApp)'."
+        });
       }
 
-      // Check card number or simulator trigger for failure testing
+      // Check card number or simulator trigger for failure testing in dev
       const rawCard = String(rawOrder.cardNumber || "").replace(/\s+/g, "");
       const isFailedTrigger =
         rawCard === "4000000000000002" ||
@@ -440,14 +523,13 @@ export async function handleApiRequest(req, res) {
       }
 
       // Valid order recorded securely
-      const orderNum = order.orderNumber || "MSE-" + Date.now().toString().slice(-8);
       const newOrder = {
         orderNumber: orderNum,
         customer: order.customer || {},
         items: order.items || [],
-        subtotal: order.subtotal || 0,
-        shipping: order.shipping || 15,
-        total: order.total || 0,
+        subtotal: computedSubtotal,
+        shipping: computedShipping,
+        total: finalTotal,
         payment: order.payment || "card",
         status: "Pending BAT",
         date: new Date().toISOString()
@@ -459,6 +541,7 @@ export async function handleApiRequest(req, res) {
       return sendJson(res, 200, {
         success: true,
         orderNumber: orderNum,
+        verifiedTotal: finalTotal,
         redirectUrl: "success.html"
       });
     });

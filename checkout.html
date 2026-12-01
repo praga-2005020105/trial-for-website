@@ -184,12 +184,13 @@
                             </div>
                         </label>
 
-                        <!-- OPTION 2: PAYPAL -->
-                        <label class="payment-option" id="paypalPaymentOption" style="display:block;border:1px solid #ddd;padding:16px;border-radius:6px;margin-bottom:12px;cursor:pointer;">
+                        <!-- OPTION 2: PAYPAL (Temporarily disabled until PayPal gateway is connected) -->
+                        <label class="payment-option" id="paypalPaymentOption" style="display:block;border:1px solid #e5e7eb;background:#f9fafb;padding:16px;border-radius:6px;margin-bottom:12px;opacity:0.65;cursor:not-allowed;" title="Temporarily unavailable">
                             <div style="display:flex;justify-content:space-between;align-items:center;">
                                 <div style="display:flex;align-items:center;gap:10px;">
-                                    <input type="radio" name="payment" value="paypal">
+                                    <input type="radio" name="payment" value="paypal" disabled>
                                     <strong>PayPal & 4X Free</strong>
+                                    <span style="font-size:10px;font-weight:700;background:#e5e7eb;color:#374151;padding:2px 7px;border-radius:10px;text-transform:uppercase;">Soon</span>
                                 </div>
                                 <span style="font-weight:700;color:#003087;">PayPal</span>
                             </div>
@@ -695,17 +696,31 @@
                 phone: document.getElementById("phone").value.trim()
             };
 
-            // PCI-DSS: Tokenize card data securely with Stripe before transmitting
-            let stripePaymentToken = null;
-            if (paymentMethod === "card" && stripeInstance && stripeCard) {
+            // PCI-DSS & PSD2/3DS: Create Stripe PaymentMethod securely before transmitting
+            let stripePaymentMethodId = null;
+            if (paymentMethod === "card") {
+                if (!stripeInstance || !stripeCard) {
+                    errorMsg.textContent = "Secure card module could not load. Please refresh the page or use Direct Workshop Order (WhatsApp).";
+                    errorMsg.style.display = "block";
+                    return;
+                }
+
                 placeOrderBtn.disabled = true;
-                placeOrderBtn.textContent = "Tokenizing card securely with Stripe...";
-                const { token, error } = await stripeInstance.createToken(stripeCard, {
-                    name: `${customer.firstName} ${customer.lastName}`,
-                    address_line1: customer.address,
-                    address_city: customer.city,
-                    address_zip: customer.postcode,
-                    address_country: customer.country
+                placeOrderBtn.textContent = "Securing card with Stripe...";
+                const { paymentMethod: stripePm, error } = await stripeInstance.createPaymentMethod({
+                    type: "card",
+                    card: stripeCard,
+                    billing_details: {
+                        name: `${customer.firstName} ${customer.lastName}`.trim(),
+                        email: customer.email,
+                        phone: customer.phone,
+                        address: {
+                            line1: customer.address,
+                            city: customer.city,
+                            postal_code: customer.postcode,
+                            country: customer.country
+                        }
+                    }
                 });
 
                 if (error) {
@@ -718,7 +733,7 @@
                     }
                     return;
                 }
-                stripePaymentToken = token ? token.id : null;
+                stripePaymentMethodId = stripePm ? stripePm.id : null;
             }
 
             const orderPayload = {
@@ -728,21 +743,60 @@
                 shipping,
                 total,
                 payment: paymentMethod,
-                stripeToken: stripePaymentToken
+                paymentMethodId: stripePaymentMethodId
             };
 
             try {
                 placeOrderBtn.disabled = true;
                 placeOrderBtn.textContent = "Securing transaction...";
 
-                const res = await fetch("/api/checkout/process", {
+                let res = await fetch("/api/checkout/process", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify(orderPayload)
                 });
-                const result = await res.json();
+                let result = await res.json();
+
+                // Handle EU PSD2 / 3D Secure challenge if required by issuing bank
+                if (result.requiresAction && result.clientSecret && stripeInstance) {
+                    placeOrderBtn.textContent = "Verifying 3D Secure with your bank...";
+                    const nextAction = await stripeInstance.handleNextAction({
+                        clientSecret: result.clientSecret
+                    });
+
+                    if (nextAction.error) {
+                        placeOrderBtn.disabled = false;
+                        placeOrderBtn.textContent = "Confirm & Place Order";
+                        const displayError = document.getElementById("stripeCardErrors");
+                        if (displayError) {
+                            displayError.textContent = nextAction.error.message || "3D Secure authentication failed.";
+                            displayError.style.display = "block";
+                        }
+                        return;
+                    }
+
+                    res = await fetch("/api/checkout/process", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            action: "verify_intent",
+                            customer,
+                            paymentIntentId: result.paymentIntentId
+                        })
+                    });
+                    result = await res.json();
+                }
 
                 if (!res.ok || result.success === false) {
+                    if (result.stayOnPage) {
+                        placeOrderBtn.disabled = false;
+                        placeOrderBtn.textContent = paymentMethod === "whatsapp" ? "Send Order Directly via WhatsApp" : "Confirm & Place Order";
+                        errorMsg.textContent = result.error || "Unable to process checkout. Please try another option.";
+                        errorMsg.style.display = "block";
+                        errorMsg.scrollIntoView({ behavior: "smooth", block: "center" });
+                        return;
+                    }
+
                     // Payment declined: Save failed attempt and redirect to payment-failed.html
                     localStorage.setItem("veloraFailedOrder", JSON.stringify({
                         customer,
@@ -756,12 +810,13 @@
                 }
 
                 // Success
+                const finalOrderTotal = Number(result.verifiedTotal) || total;
                 const orderData = {
                     orderNumber: result.orderNumber || ("ORD-" + Date.now().toString(36).toUpperCase()),
                     items: cart,
                     subtotal,
                     shipping,
-                    total,
+                    total: finalOrderTotal,
                     payment: paymentMethod,
                     customer,
                     date: new Date().toISOString()
@@ -781,13 +836,13 @@
                 await sendCustomerReceiptNotification(orderData);
 
                 if (paymentMethod === "whatsapp") {
-                    let msg = `Bonjour MY STICKERZ ENSEIGNE,\n\nJe confirme ma commande *#${result.orderNumber}* :\n`;
+                    let msg = `Bonjour MY STICKERZ ENSEIGNE,\n\nJe confirme ma commande *#${orderData.orderNumber}* :\n`;
                     cart.forEach((it, idx) => {
                         msg += `\n${idx + 1}. *${it.name}* (x${it.quantity}) - €${(it.price * it.quantity).toFixed(2)}`;
                         const specs = getItemSpecificationLines(it, false);
                         if (specs) msg += `\n${specs}`;
                     });
-                    msg += `\n\n*Total:* €${total.toFixed(2)}`;
+                    msg += `\n\n*Total:* €${finalOrderTotal.toFixed(2)}`;
                     msg += `\n*Client:* ${customer.firstName} ${customer.lastName} (${customer.phone})`;
 
                     window.open(`https://wa.me/33698710050?text=${encodeURIComponent(msg)}`, "_blank");
@@ -797,7 +852,16 @@
                 }
 
             } catch (err) {
-                // Static deployment fallback: Create client-side order reference
+                // Only WhatsApp workshop orders may safely use static offline fallback; never auto-approve failed online card requests
+                if (paymentMethod !== "whatsapp") {
+                    placeOrderBtn.disabled = false;
+                    placeOrderBtn.textContent = "Confirm & Place Order";
+                    errorMsg.textContent = "Connection error while securing card payment. No charge was made — please retry or choose Direct Workshop Order (WhatsApp).";
+                    errorMsg.style.display = "block";
+                    errorMsg.scrollIntoView({ behavior: "smooth", block: "center" });
+                    return;
+                }
+
                 const fallbackOrderNumber = "ORD-" + Date.now().toString(36).toUpperCase();
                 const orderData = {
                     orderNumber: fallbackOrderNumber,
@@ -822,21 +886,17 @@
                 // Send direct customer transactional email receipt (customer.email)
                 await sendCustomerReceiptNotification(orderData);
 
-                if (paymentMethod === "whatsapp") {
-                    let msg = `Bonjour MY STICKERZ ENSEIGNE,\n\nJe confirme ma commande *#${fallbackOrderNumber}* :\n`;
-                    cart.forEach((it, idx) => {
-                        msg += `\n${idx + 1}. *${it.name}* (x${it.quantity}) - ${(it.price * it.quantity).toFixed(2)} € HT`;
-                        const specs = getItemSpecificationLines(it, false);
-                        if (specs) msg += `\n${specs}`;
-                    });
-                    msg += `\n\n*Total TTC:* ${total.toFixed(2)} €`;
-                    msg += `\n*Client:* ${customer.firstName} ${customer.lastName} (${customer.phone})`;
+                let msg = `Bonjour MY STICKERZ ENSEIGNE,\n\nJe confirme ma commande *#${fallbackOrderNumber}* :\n`;
+                cart.forEach((it, idx) => {
+                    msg += `\n${idx + 1}. *${it.name}* (x${it.quantity}) - ${(it.price * it.quantity).toFixed(2)} € HT`;
+                    const specs = getItemSpecificationLines(it, false);
+                    if (specs) msg += `\n${specs}`;
+                });
+                msg += `\n\n*Total TTC:* ${total.toFixed(2)} €`;
+                msg += `\n*Client:* ${customer.firstName} ${customer.lastName} (${customer.phone})`;
 
-                    window.open(`https://wa.me/33698710050?text=${encodeURIComponent(msg)}`, "_blank");
-                    window.location.href = "success.html";
-                } else {
-                    window.location.href = "success.html";
-                }
+                window.open(`https://wa.me/33698710050?text=${encodeURIComponent(msg)}`, "_blank");
+                window.location.href = "success.html";
             }
         });
 
