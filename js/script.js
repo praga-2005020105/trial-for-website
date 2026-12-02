@@ -3499,6 +3499,7 @@ function initMainApp() {
 
             const active = isInWishlist(product.id);
             button.classList.toggle("active", active);
+            button.setAttribute("aria-label", active ? "Remove from wishlist" : "Add to wishlist");
             const icon = button.querySelector("i");
             if (icon) {
                 icon.className = active ? "fa-solid fa-heart" : "fa-regular fa-heart";
@@ -4390,7 +4391,8 @@ function initMainApp() {
         function showNextToast() {
             if (sessionStorage.getItem("mse_social_proof_dismissed") === "true") return;
 
-            const isEn = (window.getCurrentLanguage ? window.getCurrentLanguage() : "fr") === "en";
+            const currentLang = (window.getCurrentLanguage ? window.getCurrentLanguage() : null) || document.documentElement.lang || "fr";
+            const isEn = String(currentLang).toLowerCase() === "en";
             const order = SOCIAL_PROOF_ORDERS[orderIndex % SOCIAL_PROOF_ORDERS.length];
             orderIndex++;
 
@@ -4413,37 +4415,39 @@ function initMainApp() {
                 <button type="button" class="social-proof-close" aria-label="${isEn ? "Close" : "Fermer"}" title="${isEn ? "Close" : "Fermer"}">×</button>
             `;
 
-            const closeBtn = toast.querySelector(".social-proof-close");
-            if (closeBtn) {
-                closeBtn.addEventListener("click", function (e) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    toast.classList.remove("visible");
-                    setTimeout(() => toast.remove(), 400);
-                    sessionStorage.setItem("mse_social_proof_dismissed", "true");
-                });
-            }
-
             toastContainer.innerHTML = "";
             toastContainer.appendChild(toast);
 
-            requestAnimationFrame(() => {
-                setTimeout(() => toast.classList.add("visible"), 50);
-            });
+            const closeBtn = toast.querySelector(".social-proof-close");
+            if (closeBtn) {
+                closeBtn.addEventListener("click", (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    sessionStorage.setItem("mse_social_proof_dismissed", "true");
+                    toast.classList.remove("visible");
+                    setTimeout(() => toast.remove(), 350);
+                });
+            }
 
+            requestAnimationFrame(() => toast.classList.add("visible"));
             setTimeout(() => {
-                if (toast.parentNode) {
+                if (toast.isConnected) {
                     toast.classList.remove("visible");
                     setTimeout(() => toast.remove(), 400);
                 }
-            }, 5500);
-
-            const nextDelay = Math.floor(Math.random() * 10000) + 24000;
-            setTimeout(showNextToast, nextDelay);
+            }, 6000);
         }
 
-        // Start first toast 7 seconds after page load
-        setTimeout(showNextToast, 7000);
+        window.addEventListener("languagechange", () => {
+            if (toastContainer && toastContainer.children.length > 0) {
+                showNextToast();
+            }
+        });
+
+        setTimeout(() => {
+            showNextToast();
+            setInterval(showNextToast, 18000);
+        }, 3500);
     }
 
     /* =========================================================

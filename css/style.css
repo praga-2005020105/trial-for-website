@@ -3105,7 +3105,7 @@ p {
   width: 100%;
   background: #111111;
   color: #ffffff;
-  padding: 60px 0 25px;
+  padding: 60px 0 76px;
   margin-top: 70px;
 }
 
@@ -5452,6 +5452,7 @@ html, body {
 .social-proof-content {
   flex: 1;
   min-width: 0;
+  padding-right: 26px;
 }
 
 .social-proof-headline {
