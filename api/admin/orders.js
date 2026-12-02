@@ -17,10 +17,24 @@ const VALID_ORDER_STATUSES = new Set([
   "Delivered"
 ]);
 
-async function getAdminSupabaseBearer() {
-  if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    return process.env.SUPABASE_SERVICE_ROLE_KEY;
+async function getAdminSupabaseHeaders(extra = {}) {
+  const secretKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (secretKey) {
+    // New Supabase `sb_secret_...` keys must go in `apikey` (not Authorization Bearer)
+    if (secretKey.startsWith("sb_secret_")) {
+      return {
+        apikey: secretKey,
+        ...extra
+      };
+    }
+    // Legacy `service_role` JWT key (`eyJ...`)
+    return {
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${secretKey}`,
+      ...extra
+    };
   }
+
   const adminEmail = process.env.ADMIN_EMAIL || "mystickerz75@gmail.com";
   const adminPassword = process.env.ADMIN_PASSWORD || "";
   if (adminEmail && adminPassword) {
@@ -38,13 +52,22 @@ async function getAdminSupabaseBearer() {
       });
       if (authRes.ok) {
         const data = await authRes.json();
-        if (data && data.access_token) return data.access_token;
+        if (data && data.access_token) {
+          return {
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${data.access_token}`,
+            ...extra
+          };
+        }
       }
     } catch (e) {
       console.warn("[ADMIN ORDERS] Supabase admin auth warning:", e.message);
     }
   }
-  return SUPABASE_KEY;
+  return {
+    apikey: SUPABASE_KEY,
+    ...extra
+  };
 }
 
 export default async function handler(req, res) {
@@ -71,8 +94,6 @@ export default async function handler(req, res) {
   }
 
   try {
-    const bearerToken = await getAdminSupabaseBearer();
-
     if (req.method === "PATCH") {
       const { orderNumber, status } = req.body || {};
       const cleanOrderNumber = String(orderNumber || "").trim();
@@ -82,16 +103,16 @@ export default async function handler(req, res) {
         return res.status(400).json({ success: false, error: "Invalid orderNumber or status value." });
       }
 
+      const headers = await getAdminSupabaseHeaders({
+        "Content-Type": "application/json",
+        Prefer: "return=minimal"
+      });
+
       const patchRes = await fetch(
         `${SUPABASE_URL}/rest/v1/orders?order_number=eq.${encodeURIComponent(cleanOrderNumber)}`,
         {
           method: "PATCH",
-          headers: {
-            apikey: SUPABASE_KEY,
-            Authorization: `Bearer ${bearerToken}`,
-            "Content-Type": "application/json",
-            Prefer: "return=minimal"
-          },
+          headers,
           body: JSON.stringify({ status: cleanStatus })
         }
       );
@@ -106,12 +127,10 @@ export default async function handler(req, res) {
       return res.status(200).json({ success: true, orderNumber: cleanOrderNumber, status: cleanStatus });
     }
 
+    const headers = await getAdminSupabaseHeaders();
     const sbRes = await fetch(`${SUPABASE_URL}/rest/v1/orders?select=*&order=created_at.desc`, {
       method: "GET",
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${bearerToken}`
-      }
+      headers
     });
 
     if (sbRes.ok) {

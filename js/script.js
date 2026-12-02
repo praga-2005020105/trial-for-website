@@ -4302,50 +4302,68 @@ function initMainApp() {
     const SOCIAL_PROOF_ORDERS = [
         {
             client: "Marc V. (Paris 11e)",
-            action: "vient de commander",
-            product: "Enseigne Néon LED Restaurant",
+            actionFr: "vient de commander",
+            actionEn: "just ordered",
+            productFr: "Enseigne Néon LED Restaurant",
+            productEn: "Restaurant LED Neon Sign",
             image: "images/neon-signs.jpg",
-            time: "il y a 14 min",
+            timeFr: "il y a 14 min",
+            timeEn: "14 mins ago",
             link: "neon-builder.html"
         },
         {
             client: "Sarah B. (Lyon 2e)",
-            action: "vient de commander",
-            product: "Lettres 3D Rétro-éclairées (Halo)",
+            actionFr: "vient de commander",
+            actionEn: "just ordered",
+            productFr: "Lettres 3D Rétro-éclairées (Halo)",
+            productEn: "Backlit Halo 3D Letters",
             image: "images/3d-raised-letters.jpg",
-            time: "il y a 28 min",
+            timeFr: "il y a 28 min",
+            timeEn: "28 mins ago",
             link: "product.html?id=lettres-3d-retro-halo"
         },
         {
             client: "Boutique L'Écrin (Paris 6e)",
-            action: "vient de commander",
-            product: "Caisson Lumineux Double Face",
+            actionFr: "vient de commander",
+            actionEn: "just ordered",
+            productFr: "Caisson Lumineux Double Face",
+            productEn: "Double-Sided Lightbox Sign",
             image: "images/business-signs.jpg",
-            time: "il y a 42 min",
+            timeFr: "il y a 42 min",
+            timeEn: "42 mins ago",
             link: "product.html?id=caisson-lumineux"
         },
         {
             client: "Karim D. (Marseille 8e)",
-            action: "vient de commander",
-            product: "Marquage & Lettrage Utilitaire",
+            actionFr: "vient de commander",
+            actionEn: "just ordered",
+            productFr: "Marquage & Lettrage Utilitaire",
+            productEn: "Commercial Vehicle Lettering",
             image: "images/vehicle-lettering.jpg",
-            time: "il y a 55 min",
+            timeFr: "il y a 55 min",
+            timeEn: "55 mins ago",
             link: "product.html?id=vehicle-lettering-graphics"
         },
         {
             client: "Atelier Marais (Paris 3e)",
-            action: "vient de commander",
-            product: "Stickers Vitrine Micro-perforés",
+            actionFr: "vient de commander",
+            actionEn: "just ordered",
+            productFr: "Stickers Vitrine Micro-perforés",
+            productEn: "Window Decal Stickers",
             image: "images/adhesive-stickers.jpg",
-            time: "il y a 18 min",
+            timeFr: "il y a 18 min",
+            timeEn: "18 mins ago",
             link: "product.html?id=adhesive-stickers"
         },
         {
             client: "Cabinet Dentaire (Bordeaux)",
-            action: "vient de commander",
-            product: "Plaque Professionnelle Plexiglas",
+            actionFr: "vient de commander",
+            actionEn: "just ordered",
+            productFr: "Plaque Professionnelle Plexiglas",
+            productEn: "Acrylic Office Plaque",
             image: "images/acrylic-signs.jpg",
-            time: "il y a 36 min",
+            timeFr: "il y a 36 min",
+            timeEn: "36 mins ago",
             link: "product.html?id=acrylic-signs-displays"
         }
     ];
@@ -4353,9 +4371,9 @@ function initMainApp() {
     function initGlobalSocialProofToasts() {
         if (sessionStorage.getItem("mse_social_proof_dismissed") === "true") return;
 
-        // Suppress on checkout, cart, login, and signup pages to prevent layout obstruction and customer distraction
+        // Suppress on interactive inner views (catalog, wishlist, configurators, cart, checkout, auth, admin) so controls are never obscured
         const currentPath = (window.location.pathname || "").toLowerCase();
-        if (currentPath.includes("checkout") || currentPath.includes("cart") || currentPath.includes("login") || currentPath.includes("signup")) {
+        if (currentPath && currentPath !== "/" && !currentPath.endsWith("/index.html") && currentPath !== "index.html") {
             return;
         }
 
@@ -4372,6 +4390,7 @@ function initMainApp() {
         function showNextToast() {
             if (sessionStorage.getItem("mse_social_proof_dismissed") === "true") return;
 
+            const isEn = (window.getCurrentLanguage ? window.getCurrentLanguage() : "fr") === "en";
             const order = SOCIAL_PROOF_ORDERS[orderIndex % SOCIAL_PROOF_ORDERS.length];
             orderIndex++;
 
@@ -4379,19 +4398,19 @@ function initMainApp() {
             toast.href = order.link;
             toast.className = "social-proof-toast";
             toast.innerHTML = `
-                <img src="${order.image}" alt="${escapeHtml(order.product)}" class="social-proof-thumb" onerror="this.src='images/company-logo.jpeg'">
+                <img src="${order.image}" alt="${escapeHtml(isEn ? order.productEn : order.productFr)}" class="social-proof-thumb" onerror="this.src='images/company-logo.jpeg'">
                 <div class="social-proof-content">
                     <div class="social-proof-headline">
-                        <strong>${escapeHtml(order.client)}</strong> ${escapeHtml(order.action)}
+                        <strong>${escapeHtml(order.client)}</strong> ${escapeHtml(isEn ? order.actionEn : order.actionFr)}
                     </div>
-                    <div class="social-proof-sub">${escapeHtml(order.product)}</div>
+                    <div class="social-proof-sub">${escapeHtml(isEn ? order.productEn : order.productFr)}</div>
                     <div class="social-proof-badge-row">
-                        <span>✓ Commande vérifiée</span>
+                        <span>${isEn ? "✓ Verified Order" : "✓ Commande vérifiée"}</span>
                         <span>•</span>
-                        <span>${escapeHtml(order.time)}</span>
+                        <span>${escapeHtml(isEn ? order.timeEn : order.timeFr)}</span>
                     </div>
                 </div>
-                <button type="button" class="social-proof-close" aria-label="Fermer" title="Fermer">×</button>
+                <button type="button" class="social-proof-close" aria-label="${isEn ? "Close" : "Fermer"}" title="${isEn ? "Close" : "Fermer"}">×</button>
             `;
 
             const closeBtn = toast.querySelector(".social-proof-close");

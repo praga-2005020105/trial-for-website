@@ -87,6 +87,8 @@ const routes = {
   "/shipping": "shipping.html",
   "/returns": "returns.html",
   "/terms": "terms.html",
+  "/privacy": "privacy.html",
+  "/mentions-legales": "mentions-legales.html",
   "/cookies": "cookies.html",
   "/payment-failed": "payment-failed.html",
   "/admin": "admin.html",

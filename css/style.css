@@ -84,6 +84,8 @@ p {
 /* Tabular figures for prices, dimensions HUD, and quantities to prevent layout jitter */
 .product-price,
 .product-price-display,
+#productPriceDisplay,
+.live-price-ticker,
 .cart-item-price,
 .cart-item-total,
 .summary-row strong,
@@ -244,12 +246,18 @@ p {
   flex-wrap: wrap;
 }
 
+#productPriceDisplay,
+.live-price-ticker,
+.shop-price {
+  white-space: nowrap;
+}
+
 /* Top Bar */
 .top-bar {
   background: #151515;
   color: #ffffff;
   text-align: center;
-  padding: 9px 5%;
+  padding: 9px 0;
   font-size: 11px;
   letter-spacing: 0.5px;
 }
@@ -1196,6 +1204,12 @@ p {
   background: #efefeb;
   padding: 70px 0;
   text-align: center;
+}
+
+.shop-header > * {
+  width: min(1200px, 90%);
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .shop-header h1 {
@@ -2746,6 +2760,34 @@ p {
   padding: 50px 0 90px;
 }
 
+.policy-main {
+  width: min(1200px, 90%) !important;
+  max-width: 1200px !important;
+  margin: 45px auto 70px !important;
+  padding: 0 !important;
+}
+
+.place-order-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 48px;
+  padding: 0 24px;
+  background: #111111;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.place-order-button:hover {
+  background: #262626;
+}
+
 .cart-heading, .checkout-heading {
   text-align: center;
   margin-bottom: 45px;
@@ -3098,7 +3140,7 @@ p {
   .desktop-menu { display: none; }
   .mobile-menu-btn { display: block; }
   .hero-content { grid-template-columns: 1fr; }
-  .hero-text { padding: 50px 5%; }
+  .hero-text { padding: 40px 0 28px; }
   .shop-products-grid, .products-grid { grid-template-columns: repeat(2, 1fr); }
   .wishlist-grid { grid-template-columns: repeat(2, 1fr); }
   .cart-layout, .checkout-layout, .contact-layout { grid-template-columns: 1fr; }
@@ -3522,9 +3564,9 @@ p {
 ========================================================= */
 
 .neon-builder-page {
-  max-width: 1400px;
+  width: min(1200px, 90%);
   margin: 0 auto;
-  padding: 0 4% 60px;
+  padding: 16px 0 60px;
 }
 
 .neon-builder-layout {
@@ -3839,6 +3881,8 @@ p {
 .neon-step-number {
   width: 22px;
   height: 22px;
+  flex: 0 0 22px;
+  flex-shrink: 0;
   background: #111111;
   color: #ffffff;
   border-radius: 50%;
@@ -4017,10 +4061,10 @@ p {
 }
 
 .neon-font-name {
-  font-size: 10px;
+  font-size: 9px;
   color: var(--customizer-text-muted, #777);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.2px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4295,41 +4339,48 @@ html, body {
         padding: 0 12px;
     }
     .brand {
-        gap: 8px;
+        gap: 6px;
+        min-width: 0;
     }
     .brand img {
-        max-height: 32px;
+        max-height: 30px;
     }
     .brand-text {
-        font-size: 13px;
-        max-width: 145px;
+        font-size: 12px;
+        max-width: none;
         white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        overflow: visible;
+        text-overflow: clip;
     }
     .nav-icons {
-        gap: 8px;
+        gap: 6px;
         align-items: center;
+        flex-shrink: 0;
     }
     .icon-btn, .cart-icon {
-        padding: 6px;
-        min-width: 34px;
-        min-height: 34px;
+        padding: 4px;
+        min-width: 32px;
+        min-height: 32px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
     }
     .mobile-menu-btn {
         display: inline-flex !important;
-        width: 38px;
-        height: 38px;
-        min-width: 38px;
-        min-height: 38px;
+        width: 36px;
+        height: 36px;
+        min-width: 36px;
+        min-height: 36px;
     }
     .top-bar {
         font-size: 9px;
-        padding: 5px 8px;
-        letter-spacing: 0.5px;
+        padding: 6px 0;
+        letter-spacing: 0.4px;
+    }
+    .top-bar-inner {
+        width: min(1200px, 90%);
+        margin: 0 auto;
+        gap: 8px;
     }
 }
 
@@ -4343,8 +4394,15 @@ html, body {
 
 @media (max-width: 400px) {
     .brand-text {
-        font-size: 11px;
-        max-width: 115px;
+        font-size: 10.5px;
+        letter-spacing: -0.2px;
+        max-width: none;
+    }
+    .brand img {
+        max-height: 26px;
+    }
+    .nav-icons {
+        gap: 4px;
     }
 }
 
@@ -4432,22 +4490,33 @@ html, body {
     }
     .shop-controls {
         flex-direction: column;
+        align-items: stretch;
         gap: 12px;
     }
     .categories-filter {
         flex-wrap: wrap;
-        gap: 6px;
-        justify-content: center;
+        gap: 6px 10px;
+        justify-content: flex-start;
+        width: 100%;
     }
     .filter-btn {
         font-size: 11px;
-        padding: 6px 10px;
+        padding: 6px 4px;
     }
     .sort-box {
         width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+    }
+    .sort-box label {
+        white-space: nowrap;
+        flex-shrink: 0;
     }
     .sort-box select {
-        width: 100%;
+        width: auto;
+        flex: 1;
     }
     .shop-search-bar-wrap {
         padding: 0 8px;
@@ -4907,10 +4976,10 @@ html, body {
   color: #ffffff !important;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 1380px) {
   .floating-whatsapp-btn {
-    bottom: 18px;
-    right: 18px;
+    bottom: 16px;
+    right: 16px;
     width: 48px;
     height: 48px;
     padding: 0;

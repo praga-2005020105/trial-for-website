@@ -618,7 +618,7 @@
 
 
             // PDP Urgency and Demand
-            urgencyViewingText: "people are viewing this creation right now",
+            urgencyViewingText: "are viewing this creation right now",
             urgencyDemandDesc: "High atelier demand · Custom fabrication dispatched within 5 to 8 business days",
             vehicleCoverageDefault: "Branding Area: 2 Front Doors + Rear",
 
