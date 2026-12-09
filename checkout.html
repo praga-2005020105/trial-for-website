@@ -13,7 +13,7 @@
     <meta property="og:type" content="website">
     <meta name="twitter:card" content="summary_large_image">
 
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=20261209-1">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -296,7 +296,7 @@
 
     <script src="js/language-switch.js"></script>
     <script src="js/db.js"></script>
-    <script src="js/script.js"></script>
+    <script src="js/script.js?v=20261209-1"></script>
     <script>
     document.addEventListener("DOMContentLoaded", function () {
         const form = document.getElementById("checkoutForm");
@@ -324,6 +324,7 @@
         // Universal specification formatter for custom signage, neon, vinyl & relief products
         function getItemSpecificationLines(it, isHtml = false) {
             const lines = [];
+            const opt = Array.isArray(it.options) ? (it.options[0] && typeof it.options[0] === "object" ? it.options[0] : {}) : (it.options || {});
 
             // 1. Custom Text / Inscription
             if (it.customText) {
@@ -331,85 +332,121 @@
             }
 
             // 2. Font / Typography
-            const fontVal = it.font || (it.options && it.options.font);
+            const fontVal = it.font || opt.font;
             if (fontVal) {
                 lines.push({ label: "Police / Font", value: fontVal });
             }
 
             // 3. Dimensions / Size
-            const sizeVal = it.dimensions || it.estimatedDimensions || it.size || (it.options && (it.options.dimensions || (it.options.widthCm && it.options.heightCm ? `${it.options.widthCm} × ${it.options.heightCm} cm` : it.options.sizeTier)));
+            const sizeVal = it.dimensions || it.estimatedDimensions || it.size || opt.dimensions || (opt.widthCm && opt.heightCm ? `${opt.widthCm} × ${opt.heightCm} cm` : opt.sizeTier);
             if (sizeVal) {
                 lines.push({ label: "Dimensions / Size", value: sizeVal });
             }
 
             // 4. Color / Illumination Glow
-            const colorVal = it.color || it.colorName || (it.options && (it.options.colorName || it.options.colorHex));
+            const colorVal = it.color || it.colorName || opt.colorName || opt.colorHex;
             if (colorVal) {
                 lines.push({ label: "Couleur / Color", value: colorVal });
             }
 
             // 5. Thickness / Relief Depth
-            const thicknessVal = it.thickness || (it.options && it.options.thickness);
+            const thicknessVal = it.thickness || opt.thickness;
             if (thicknessVal) {
                 lines.push({ label: "Épaisseur / Relief", value: thicknessVal });
             }
 
             // 6. Material / Substrate
-            const materialVal = it.material || (it.options && it.options.substrate);
+            const materialVal = it.material || opt.substrate || opt.stickerSubstrate;
             if (materialVal) {
                 lines.push({ label: "Matériau / Material", value: materialVal });
             }
 
             // 7. Acrylic Backing & Cut Style
-            const cutVal = it.acrylicCut || (it.options && it.options.cutStyle) || (it.options && it.options.cut);
+            const cutVal = it.acrylicCut || opt.cutStyle || opt.cut;
             if (cutVal) {
                 lines.push({ label: "Découpe support / Cut", value: cutVal });
             }
-            const backingColor = it.acrylicColor || (it.options && it.options.finishStyle) || (it.options && it.options.sheen);
+            const backingColor = it.acrylicColor || opt.finishStyle || opt.sheen;
             if (backingColor) {
                 lines.push({ label: "Finition support / Backing", value: backingColor });
             }
 
             // 8. Environment (Indoor/Outdoor)
-            const envVal = it.environment || (it.options && (it.options.waterproof === "outdoor" ? "Outdoor (IP67 Étanche)" : (it.options.waterproof === "indoor" ? "Indoor (IP20)" : it.options.waterproof)));
+            const envVal = it.environment || (opt.waterproof === "outdoor" ? "Outdoor (IP67 Étanche)" : (opt.waterproof === "indoor" ? "Indoor (IP20)" : opt.waterproof));
             if (envVal) {
                 lines.push({ label: "Usage / Environment", value: envVal });
             }
 
-            // 9. Dimmer & Controller
-            const dimmerVal = it.dimmer || (it.options && it.options.dimmer);
+            // 9. Dimmer & Electrical Specs (Plug / Cable / Kelvin / Transformer)
+            const dimmerVal = it.dimmer || opt.dimmer;
             if (dimmerVal) {
                 lines.push({ label: "Variateur / Dimmer", value: dimmerVal });
             }
+            if (opt.plugType) lines.push({ label: "Prise / Power Plug", value: opt.plugType });
+            if (opt.cableStyle) lines.push({ label: "Câble / Lead Cable", value: opt.cableStyle });
+            if (opt.ledKelvin) lines.push({ label: "Température LED / Kelvin", value: opt.ledKelvin });
+            if (opt.transformerIncluded) lines.push({ label: "Transformateur / PSU", value: "Inclus (12V/24V IP67)" });
 
-            // 10. Mounting Hardware
-            const mountVal = it.mounting || (it.options && (it.options.mounting || it.options.fixing));
+            // 10. Mounting Hardware & Plaque Specs
+            const mountVal = it.mounting || opt.mounting || opt.fixing;
             if (mountVal) {
                 lines.push({ label: "Fixation / Mounting", value: mountVal });
             }
+            if (opt.standoffOffset && (!mountVal || !String(mountVal).includes(opt.standoffOffset))) {
+                lines.push({ label: "Déport / Standoff Offset", value: opt.standoffOffset });
+            }
+            if (opt.acrylicPreset) lines.push({ label: "Format Plaque / Preset", value: opt.acrylicPreset });
+            if (opt.acrylicMarking) lines.push({ label: "Procédé Marquage / Method", value: opt.acrylicMarking });
+            if (opt.acrylicPreDrill) lines.push({ label: "Perçage Plaque / Holes", value: "Pre-drilled + Standoff Caps" });
+            if (opt.ralCode && (!it.finish || !String(it.finish).includes(opt.ralCode))) {
+                lines.push({ label: "Code RAL", value: opt.ralCode });
+            }
 
-            // 11. Lighting & Finish
-            const finishVal = it.finish || (it.options && it.options.lighting);
+            // 11. Lighting & Finish + Storefront / Awning / Ceiling Extras
+            const finishVal = it.finish || opt.lighting;
             if (finishVal) {
                 lines.push({ label: "Finition & Éclairage", value: finishVal });
             }
+            if (opt.faces) lines.push({ label: "Faces", value: opt.faces });
+            if (opt.shape) lines.push({ label: "Forme / Shape", value: opt.shape });
+            if (opt.profileDepth) lines.push({ label: "Épaisseur Caisson / Depth", value: opt.profileDepth });
+            if (opt.frameColor) lines.push({ label: "Cadre RAL / Frame", value: opt.frameColor });
+            if (opt.lamination && (!finishVal || !String(finishVal).includes(opt.lamination))) {
+                lines.push({ label: "Pelliculage / Lamination", value: opt.lamination });
+            }
+            if (opt.drilling) lines.push({ label: "Coins & Perçage / Drilling", value: opt.drilling });
+            if (opt.awningCoffre) lines.push({ label: "Coffre / Cassette", value: opt.awningCoffre });
+            if (opt.awningProjection) lines.push({ label: "Avancée / Projection", value: opt.awningProjection });
+            if (opt.awningValance) lines.push({ label: "Lambrequin / Valance", value: "Custom Printed (+€65)" });
+            if (opt.awningLedArms) lines.push({ label: "LED Bras / Arm LEDs", value: "Integrated LEDs (+€110)" });
+            if (opt.awningSensor) lines.push({ label: "Capteur / Sensor", value: "Somfy Eolis Wind & Sun (+€95)" });
+            if (opt.ceilingSystem) lines.push({ label: "Système Plafond / Ceiling", value: opt.ceilingSystem });
+            if (opt.ceilingPerimeterLed) lines.push({ label: "Gorge LED Périphérique", value: "Incluse (+€140)" });
 
-            // 12. Vehicle make / model / coverage
-            if (it.options && it.options.makeModel) {
-                lines.push({ label: "Véhicule / Modèle", value: it.options.makeModel });
+            // 12. Vehicle make / model / coverage / vinyl grade
+            if (opt.makeModel) {
+                lines.push({ label: "Véhicule / Modèle", value: opt.year ? `${opt.makeModel} (${opt.year})` : opt.makeModel });
             }
-            if (it.options && it.options.coverage) {
-                lines.push({ label: "Couverture / Coverage", value: it.options.coverage });
+            if (opt.coverage) {
+                lines.push({ label: "Couverture / Coverage", value: opt.coverage });
             }
+            if (opt.vinylGrade) lines.push({ label: "Gamme Vinyle / Film", value: opt.vinylGrade });
+            if (opt.squeegeeKit) lines.push({ label: "Kit Pose / Tools", value: "DIY Felt Squeegee Kit (+€15)" });
+
+            // 12B. Stickers Shape / Format / Roll Direction
+            if (opt.stickerShape) lines.push({ label: "Forme Sticker / Shape", value: opt.stickerShape });
+            if (opt.stickerFormat) lines.push({ label: "Conditionnement / Format", value: opt.stickerFormat });
+            if (opt.rollDirection) lines.push({ label: "Sens Rouleau / Roll Winding", value: opt.rollDirection });
+            if (opt.prepress) lines.push({ label: "BAT Studio / Prepress", value: "Relecture & Vectorisation incluse" });
 
             // 13. File Upload / Artwork
-            const fileVal = it.fileName || (it.options && it.options.fileName);
+            const fileVal = it.fileName || opt.fileName;
             if (fileVal) {
                 lines.push({ label: "Fichier maquette / Artwork", value: fileVal });
             }
 
             // 14. Design Notes / Workshop Instructions
-            const notesVal = it.designNotes || (it.options && it.options.designNotes);
+            const notesVal = it.designNotes || opt.designNotes;
             if (notesVal) {
                 lines.push({ label: "Instructions atelier / Notes", value: notesVal });
             }

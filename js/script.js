@@ -1505,7 +1505,13 @@ function initMainApp() {
         const quantity = Math.max(1, Number(product.quantity) || 1);
         const dimensions = product.dimensions || product.size || "";
         const font = product.font || "";
-        const options = Array.isArray(product.options) ? product.options : (product.options ? [product.options] : []);
+        const options = Array.isArray(product.options)
+            ? (product.options.length === 1 && product.options[0] && typeof product.options[0] === "object" ? { ...product.options[0] } : product.options)
+            : (product.options && typeof product.options === "object" ? { ...product.options } : {});
+
+        const normalizeOpts = (o) => Array.isArray(o)
+            ? (o.length === 1 && o[0] && typeof o[0] === "object" ? o[0] : o)
+            : (o && typeof o === "object" ? o : {});
 
         const existingIndex = cart.findIndex(function (item) {
             return (
@@ -1514,7 +1520,11 @@ function initMainApp() {
                 String(item.customText || "") === String(product.customText || "") &&
                 String(item.font || "") === String(font) &&
                 String(item.material || "") === String(product.material || "") &&
-                String(item.finish || "") === String(product.finish || "")
+                String(item.finish || "") === String(product.finish || "") &&
+                String(item.mounting || "") === String(product.mounting || "") &&
+                String(item.fileName || "") === String(product.fileName || "") &&
+                String(item.designNotes || "") === String(product.designNotes || "") &&
+                JSON.stringify(normalizeOpts(item.options)) === JSON.stringify(options)
             );
         });
 
@@ -1522,7 +1532,7 @@ function initMainApp() {
             cart[existingIndex].quantity = (Number(cart[existingIndex].quantity) || 0) + quantity;
             if (!cart[existingIndex].dimensions && dimensions) cart[existingIndex].dimensions = dimensions;
             if (!cart[existingIndex].font && font) cart[existingIndex].font = font;
-            if (!cart[existingIndex].options && options.length) cart[existingIndex].options = options;
+            if (!cart[existingIndex].options || Array.isArray(cart[existingIndex].options)) cart[existingIndex].options = options;
         } else {
             cart.push({
                 id: product.id,
@@ -1531,7 +1541,16 @@ function initMainApp() {
                 quantity: quantity,
                 size: product.size || dimensions,
                 dimensions: dimensions,
+                estimatedDimensions: product.estimatedDimensions || "",
                 image: product.image || "images/company-logo.jpeg",
+                color: product.color || "",
+                colorName: product.colorName || "",
+                thickness: product.thickness || "",
+                acrylicCut: product.acrylicCut || "",
+                acrylicColor: product.acrylicColor || "",
+                environment: product.environment || "",
+                dimmer: product.dimmer || "",
+                mounting: product.mounting || "",
                 fileName: product.fileName || "",
                 designNotes: product.designNotes || "",
                 designService: Boolean(product.designService),
@@ -2020,7 +2039,20 @@ function initMainApp() {
         fixing: "none",
         fixingPrice: 0,
         template: false,
-        templatePrice: 0
+        templatePrice: 0,
+        edgeFinish: "Raw Factory Machined Edge",
+        edgePrice: 0,
+        ledKelvin: "6000K Cool",
+        ledGlow: "#e0f2fe",
+        kelvinPrice: 0,
+        transformer: false,
+        standoffOffset: "15mm Inox",
+        standoffOffsetPrice: 0,
+        acrylicPreset: "",
+        acrylicMarking: "UV Full-Color Direct Print",
+        acrylicMarkingPrice: 0,
+        acrylicPreDrill: true,
+        fileName: ""
     };
 
     function initEngine2Relief(product) {
@@ -2032,6 +2064,16 @@ function initMainApp() {
         const reliefRalInput = document.getElementById("reliefRalCodeInput");
         const reliefColorPicker = document.getElementById("reliefHexColor");
         const reliefTemplateCheck = document.getElementById("reliefTemplateCheck");
+        const acrylicPlaqueExtras = document.getElementById("acrylicPlaqueExtras");
+        const reliefLedExtras = document.getElementById("reliefLedExtras");
+        const reliefStandoffOffsetRow = document.getElementById("reliefStandoffOffsetRow");
+
+        if (acrylicPlaqueExtras) {
+            acrylicPlaqueExtras.style.display = (product.id === "acrylic-signs-displays") ? "block" : "none";
+            if (product.id === "acrylic-signs-displays" && !reliefState.acrylicPreset) {
+                reliefState.acrylicPreset = "Medical / Santé (30 × 20 cm)";
+            }
+        }
 
         function renderRelief() {
             if (!reliefTextDisplay) return;
@@ -2046,13 +2088,27 @@ function initMainApp() {
             reliefTextDisplay.className = "relief-text-render";
             reliefTextDisplay.classList.add(`thickness-${reliefState.thickness}`);
 
-            // Lighting effects
+            // Lighting effects & dynamic Kelvin glow tint
+            reliefTextDisplay.style.textShadow = "";
             if (isNightMode) {
                 if (reliefState.led === "halo") {
                     reliefTextDisplay.classList.add("relief-halo-backlit");
+                    if (reliefState.ledGlow) {
+                        reliefTextDisplay.style.textShadow = `0 0 14px ${reliefState.ledGlow}, 0 0 32px ${reliefState.ledGlow}`;
+                    }
                 } else if (reliefState.led === "front") {
                     reliefTextDisplay.classList.add("relief-front-lit");
+                    if (reliefState.ledGlow) {
+                        reliefTextDisplay.style.textShadow = `0 0 8px #ffffff, 0 0 20px ${reliefState.ledGlow}`;
+                    }
                 }
+            }
+
+            if (reliefLedExtras) {
+                reliefLedExtras.style.display = (reliefState.led !== "none") ? "block" : "none";
+            }
+            if (reliefStandoffOffsetRow) {
+                reliefStandoffOffsetRow.style.display = (reliefState.fixing === "standoff") ? "block" : "none";
             }
 
             // Standoff hardware studs
@@ -2071,31 +2127,39 @@ function initMainApp() {
 
             // 2026 Commercial Schedule Calculations
             const universalAddons = getUniversalServicesFee(approxWidth, approxHeight);
+            const ledExtrasFee = reliefState.led !== "none"
+                ? ((reliefState.kelvinPrice || 0) + (reliefState.transformer ? 45 : 0))
+                : 0;
+            const standoffFee = reliefState.fixing === "standoff" ? (reliefState.standoffOffsetPrice || 0) : 0;
+            const extraFinishFee = (reliefState.edgePrice || 0) +
+                (product.id === "acrylic-signs-displays" ? (reliefState.acrylicMarkingPrice || 0) : 0) +
+                ledExtrasFee +
+                standoffFee;
             let unitPrice = 0;
 
             if (product.id === "lettres-3d-lumineuses") {
                 // Item 6: Lettres 3D éclairées en façade: 365 € / lettre
-                unitPrice = Math.round((charCount * 365) + reliefState.materialPrice + reliefState.fixingPrice + (reliefState.template ? 12 : 0) + universalAddons);
+                unitPrice = Math.round((charCount * 365) + reliefState.materialPrice + reliefState.fixingPrice + (reliefState.template ? 12 : 0) + extraFinishFee + universalAddons);
             } else if (product.id === "lettres-3d-retro-halo" || (product.id === "3d-raised-letters" && reliefState.led === "halo")) {
                 // Item 7: Lettres 3D rétroéclairées (Halo): 390 € / lettre
-                unitPrice = Math.round((charCount * 390) + reliefState.materialPrice + reliefState.fixingPrice + (reliefState.template ? 12 : 0) + universalAddons);
+                unitPrice = Math.round((charCount * 390) + reliefState.materialPrice + reliefState.fixingPrice + (reliefState.template ? 12 : 0) + extraFinishFee + universalAddons);
             } else if (product.id === "lettres-3d-lateral") {
                 // Item 8: Lettres 3D éclairage latéral: 390 € / lettre
-                unitPrice = Math.round((charCount * 390) + reliefState.materialPrice + reliefState.fixingPrice + (reliefState.template ? 12 : 0) + universalAddons);
+                unitPrice = Math.round((charCount * 390) + reliefState.materialPrice + reliefState.fixingPrice + (reliefState.template ? 12 : 0) + extraFinishFee + universalAddons);
             } else if (product.id === "lettres-3d-plateau-acp") {
                 // Item 9: Lettres 3D sur plateau ACP: 600 € / m² backplate + letter rate
                 const backplateM2 = Math.max(0.6, (approxWidth * (approxHeight * 2)) / 10000);
-                unitPrice = Math.round((backplateM2 * 600) + (charCount * 35) + reliefState.materialPrice + reliefState.fixingPrice + universalAddons);
+                unitPrice = Math.round((backplateM2 * 600) + (charCount * 35) + reliefState.materialPrice + reliefState.fixingPrice + extraFinishFee + universalAddons);
             } else if (product.id === "pvc-cut-letters") {
                 // Item 4: Enseigne PVC / Forex: 100 € / m² (+19mm: +€30, +30mm: +€50)
                 const baseM2 = Math.max(100, Math.round(((approxWidth * approxHeight) / 10000) * 100 * 8));
-                unitPrice = Math.round(baseM2 + reliefState.thicknessPrice + reliefState.materialPrice + reliefState.fixingPrice + (reliefState.template ? 12 : 0) + universalAddons);
+                unitPrice = Math.round(baseM2 + reliefState.thicknessPrice + reliefState.materialPrice + reliefState.fixingPrice + (reliefState.template ? 12 : 0) + extraFinishFee + universalAddons);
             } else {
                 // Default 3D letters / plaques (Raw relief 180 € base + letter rate)
                 const baseRate = Number(product.price) || 180;
                 const letterRate = reliefState.led === "front" ? 365 : (reliefState.led === "halo" ? 390 : 35);
                 const lettersFee = charCount > 1 ? (charCount - 1) * letterRate : 0;
-                unitPrice = Math.round(baseRate + lettersFee + reliefState.thicknessPrice + reliefState.materialPrice + reliefState.fixingPrice + (reliefState.template ? 12 : 0) + universalAddons);
+                unitPrice = Math.round(baseRate + lettersFee + reliefState.thicknessPrice + reliefState.materialPrice + reliefState.fixingPrice + (reliefState.template ? 12 : 0) + extraFinishFee + universalAddons);
             }
 
             customizerCalculatedUnitPrice = unitPrice;
@@ -2118,9 +2182,11 @@ function initMainApp() {
                 size: sizeString,
                 dimensions: `${approxWidth} × ${approxHeight} cm`,
                 material: `${reliefState.material.toUpperCase()} (Relief ${reliefState.thickness})`,
-                finish: reliefState.material === "ral-lacquer" ? `Laquage RAL ${reliefState.ralCode}` : "Finition Usine",
+                finish: reliefState.material === "pvc-ral" ? `Laquage RAL ${reliefState.ralCode} · ${reliefState.edgeFinish}` : reliefState.edgeFinish,
                 customText: text,
                 font: reliefState.font,
+                fileName: reliefState.fileName || "",
+                mounting: reliefState.fixing === "standoff" ? `Standoffs (${reliefState.standoffOffset})` : "Double-Sided VHB Pro",
                 options: {
                     heightCm: reliefState.heightCm,
                     widthCm: approxWidth,
@@ -2128,10 +2194,18 @@ function initMainApp() {
                     isCustomSize: reliefState.isCustomHeight,
                     thickness: reliefState.thickness,
                     material: reliefState.material,
+                    edgeFinish: reliefState.edgeFinish,
                     led: reliefState.led,
+                    ledKelvin: reliefState.led !== "none" ? reliefState.ledKelvin : "",
+                    transformerIncluded: reliefState.led !== "none" ? reliefState.transformer : false,
                     fixing: reliefState.fixing,
+                    standoffOffset: reliefState.fixing === "standoff" ? reliefState.standoffOffset : "",
                     template: reliefState.template,
-                    ralCode: reliefState.ralCode
+                    ralCode: reliefState.ralCode,
+                    acrylicPreset: product.id === "acrylic-signs-displays" ? reliefState.acrylicPreset : "",
+                    acrylicMarking: product.id === "acrylic-signs-displays" ? reliefState.acrylicMarking : "",
+                    acrylicPreDrill: product.id === "acrylic-signs-displays" ? reliefState.acrylicPreDrill : false,
+                    fileName: reliefState.fileName || ""
                 },
                 image: product.image || "images/3d-raised-letters.jpg"
             };
@@ -2197,6 +2271,7 @@ function initMainApp() {
             reliefFileInput.addEventListener("change", function () {
                 const file = this.files && this.files[0];
                 if (!file) return;
+                reliefState.fileName = file.name;
                 const reliefLogoDisplay = document.getElementById("reliefLogoDisplay");
                 if (reliefLogoDisplay && (file.type.startsWith('image/') || /\.svg$/i.test(file.name))) {
                     const reader = new FileReader();
@@ -2207,6 +2282,7 @@ function initMainApp() {
                     };
                     reader.readAsDataURL(file);
                 }
+                renderRelief();
             });
         }
 
@@ -2239,7 +2315,10 @@ function initMainApp() {
                     'dibond-gold': { color: '#c5a059', price: 30 },
                     'acrylic-clear': { color: '#e0f0ff', price: 20 },
                     'acrylic-frosted': { color: '#d8e8f0', price: 25 },
-                    'acrylic-black': { color: '#1a1a1a', price: 25 }
+                    'acrylic-black': { color: '#1a1a1a', price: 25 },
+                    'alu-brushed': { color: '#cbd5e1', price: 25 },
+                    'mirror-inox': { color: '#e2e8f0', price: 45 },
+                    'natural-wood': { color: '#c89d66', price: 20 }
                 };
                 const entry = matMap[val] || { color: '#ffffff', price: 0 };
                 reliefState.materialColor = entry.color;
@@ -2296,6 +2375,80 @@ function initMainApp() {
             });
         }
 
+        // Side-edge finish
+        const reliefEdgeSelect = document.getElementById("reliefEdgeSelect");
+        if (reliefEdgeSelect) {
+            reliefEdgeSelect.addEventListener("change", function () {
+                reliefState.edgeFinish = this.options[this.selectedIndex]?.text.split(" (+")[0] || this.value;
+                reliefState.edgePrice = this.value === "painted-match" ? 25 : 0;
+                renderRelief();
+            });
+        }
+
+        // LED Kelvin temperature & Transformer
+        document.querySelectorAll(".relief-kelvin-btn").forEach(btn => {
+            btn.addEventListener("click", function () {
+                document.querySelectorAll(".relief-kelvin-btn").forEach(b => b.classList.remove("active"));
+                this.classList.add("active");
+                reliefState.ledKelvin = this.getAttribute("data-kelvin") || "6000K Cool";
+                reliefState.ledGlow = this.getAttribute("data-glow") || "#e0f2fe";
+                reliefState.kelvinPrice = parseFloat(this.getAttribute("data-price")) || 0;
+                renderRelief();
+            });
+        });
+
+        const reliefTransformerCheck = document.getElementById("reliefTransformerCheck");
+        if (reliefTransformerCheck) {
+            reliefTransformerCheck.addEventListener("change", function () {
+                reliefState.transformer = this.checked;
+                renderRelief();
+            });
+        }
+
+        // Standoff spacer depth
+        const reliefOffsetSelect = document.getElementById("reliefOffsetSelect");
+        if (reliefOffsetSelect) {
+            reliefOffsetSelect.addEventListener("change", function () {
+                reliefState.standoffOffset = this.value;
+                if (this.value.includes("30mm")) reliefState.standoffOffsetPrice = 10;
+                else if (this.value.includes("50mm")) reliefState.standoffOffsetPrice = 20;
+                else reliefState.standoffOffsetPrice = 0;
+                renderRelief();
+            });
+        }
+
+        // Acrylic Plaque Presets & Marking
+        document.querySelectorAll(".acrylic-preset-btn").forEach(btn => {
+            btn.addEventListener("click", function () {
+                document.querySelectorAll(".acrylic-preset-btn").forEach(b => b.classList.remove("active"));
+                this.classList.add("active");
+                reliefState.acrylicPreset = this.getAttribute("data-label") || "";
+                const presetW = parseFloat(this.getAttribute("data-w")) || 30;
+                const presetH = parseFloat(this.getAttribute("data-h")) || 20;
+                reliefState.isCustomHeight = true;
+                reliefState.heightCm = presetH;
+                reliefState.customWidthCm = presetW;
+                renderRelief();
+            });
+        });
+
+        const acrylicMarkingSelect = document.getElementById("acrylicMarkingSelect");
+        if (acrylicMarkingSelect) {
+            acrylicMarkingSelect.addEventListener("change", function () {
+                reliefState.acrylicMarking = this.options[this.selectedIndex]?.text.split(" (+")[0] || this.value;
+                reliefState.acrylicMarkingPrice = this.value === "back-engraved" ? 15 : 0;
+                renderRelief();
+            });
+        }
+
+        const acrylicPreDrillCheck = document.getElementById("acrylicPreDrillCheck");
+        if (acrylicPreDrillCheck) {
+            acrylicPreDrillCheck.addEventListener("change", function () {
+                reliefState.acrylicPreDrill = this.checked;
+                renderRelief();
+            });
+        }
+
         if (product.id === "lettres-3d-lumineuses") {
             reliefState.led = "front";
         } else if (product.id === "lettres-3d-retro-halo" || product.id === "lettres-3d-lateral") {
@@ -2327,18 +2480,42 @@ function initMainApp() {
         lighting: "led-backlit",
         lightingPrice: 0,
         typePrice: 0,
+        faces: "single",
+        facesPrice: 0,
+        shape: "rectangle",
+        shapePrice: 0,
+        profileDepth: "60mm Slim",
+        depthPrice: 0,
+        frameColor: "RAL 9005 Matte Black",
+        ledKelvin: "6000K Cool White",
+        lamination: "UV Matte Standard",
+        laminationPrice: 0,
+        drilling: "Square Corners · No Holes",
+        drillingPrice: 0,
         awningFabricColor: "#2b2f33",
         awningMotor: "manual",
+        awningCoffre: "Monobloc",
+        coffrePrice: 0,
+        awningProjection: "1.50 m",
+        projectionPrice: 0,
+        awningValance: false,
+        awningLedArms: false,
+        awningSensor: false,
         ceilingArea: 25,
-        ceilingLedCount: 4
+        ceilingLedCount: 4,
+        ceilingSystem: "Mineral Acoustic Tiles",
+        ceilingM2Extra: 0,
+        ceilingPerimeterLed: false
     };
 
     function initEngine3Facade(product) {
         const isAwning = product.id === "retractable-awnings";
         const isCeiling = product.id === "suspended-ceilings";
+        const isFlatSign = product.id === "business-signs" || product.id === "aluminium-facades";
 
         if (isAwning) facadeState.type = "awning";
         else if (isCeiling) facadeState.type = "ceiling";
+        else if (isFlatSign) facadeState.type = "flat";
         else facadeState.type = "lightbox";
 
         // Set active button in Step 1
@@ -2349,12 +2526,21 @@ function initMainApp() {
         const facadeSignSubView = document.getElementById("facadeSignSubView");
         const facadeAwningSubView = document.getElementById("facadeAwningSubView");
         const facadeCeilingSubView = document.getElementById("facadeCeilingSubView");
+        const facadeLightboxExtras = document.getElementById("facadeLightboxExtras");
+        const facadeFlatExtras = document.getElementById("facadeFlatExtras");
+        const facadeAwningExtras = document.getElementById("facadeAwningExtras");
+        const facadeCeilingExtras = document.getElementById("facadeCeilingExtras");
 
         function updateSubViews() {
             const currentType = facadeState.type;
             if (facadeSignSubView) facadeSignSubView.style.display = (currentType !== "awning" && currentType !== "ceiling") ? "flex" : "none";
             if (facadeAwningSubView) facadeAwningSubView.style.display = (currentType === "awning") ? "flex" : "none";
             if (facadeCeilingSubView) facadeCeilingSubView.style.display = (currentType === "ceiling") ? "flex" : "none";
+
+            if (facadeLightboxExtras) facadeLightboxExtras.style.display = (currentType === "lightbox") ? "block" : "none";
+            if (facadeFlatExtras) facadeFlatExtras.style.display = (currentType === "flat") ? "block" : "none";
+            if (facadeAwningExtras) facadeAwningExtras.style.display = (currentType === "awning") ? "block" : "none";
+            if (facadeCeilingExtras) facadeCeilingExtras.style.display = (currentType === "ceiling") ? "block" : "none";
         }
 
         updateSubViews();
@@ -2370,8 +2556,16 @@ function initMainApp() {
                 const valance = document.getElementById("awningValance");
                 const valanceText = document.getElementById("awningValanceText");
 
-                if (fabricSlope) fabricSlope.style.background = facadeState.awningFabricColor;
-                if (valance) valance.style.background = facadeState.awningFabricColor;
+                if (fabricSlope) {
+                    fabricSlope.style.background = facadeState.awningFabricColor;
+                    fabricSlope.style.boxShadow = (facadeState.awningLedArms && isNightMode)
+                        ? "0 18px 40px rgba(255, 224, 160, 0.38)"
+                        : "";
+                }
+                if (valance) {
+                    valance.style.background = facadeState.awningFabricColor;
+                    valance.style.borderTop = facadeState.awningValance ? "2px solid rgba(255, 255, 255, 0.45)" : "";
+                }
                 if (valanceText) {
                     valanceText.textContent = facadeState.signText || "LE BISTROT PARISIEN";
                     if (facadeState.font) valanceText.style.fontFamily = facadeState.font;
@@ -2381,20 +2575,25 @@ function initMainApp() {
 
                 const baseAwning = 299;
                 const universalAddons = getUniversalServicesFee(facadeState.widthCm || 300, 250);
-                unitPrice = Math.round(baseAwning + facadeState.substratePrice + facadeState.lightingPrice + facadeState.typePrice + universalAddons);
+                const awningExtras = (facadeState.coffrePrice || 0)
+                    + (facadeState.projectionPrice || 0)
+                    + (facadeState.awningValance ? 65 : 0)
+                    + (facadeState.awningLedArms ? 110 : 0)
+                    + (facadeState.awningSensor ? 95 : 0);
+                unitPrice = Math.round(baseAwning + facadeState.substratePrice + facadeState.lightingPrice + facadeState.typePrice + awningExtras + universalAddons);
 
                 const sizeString = facadeState.isCustomDim
-                    ? `Custom: ${facadeState.widthCm} × 250 cm`
-                    : `${facadeState.widthCm} × 250 cm`;
+                    ? `Custom: ${facadeState.widthCm} × 250 cm (${facadeState.awningProjection})`
+                    : `${facadeState.widthCm} × 250 cm (${facadeState.awningProjection})`;
                 customizerItemPayload = {
                     id: product.id,
-                    name: `Store Banne Rétractable (${facadeState.widthCm} cm)`,
+                    name: `Store Banne Rétractable (${facadeState.widthCm} cm · ${facadeState.awningProjection})`,
                     price: unitPrice,
                     quantity: Math.max(1, parseInt(productQuantity?.value, 10) || 1),
                     size: sizeString,
                     dimensions: `${facadeState.widthCm} × 250 cm`,
-                    material: "Toile Déperlante Anti-UV Dickson",
-                    finish: `Motorisation & Éclairage: ${facadeState.lighting.toUpperCase()}`,
+                    material: `Toile Anti-UV Dickson · ${facadeState.awningCoffre}`,
+                    finish: `Motorisation: ${facadeState.lighting.toUpperCase()}${facadeState.awningValance ? " · Lambrequin Imprimé" : ""}${facadeState.awningLedArms ? " · LED Bras" : ""}${facadeState.awningSensor ? " · Capteur Vent/Soleil" : ""}`,
                     customText: facadeState.signText,
                     font: facadeState.font,
                     options: {
@@ -2403,34 +2602,51 @@ function initMainApp() {
                         heightCm: 250,
                         dimensions: `${facadeState.widthCm} × 250 cm`,
                         isCustomSize: facadeState.isCustomDim,
-                        lighting: facadeState.lighting
+                        lighting: facadeState.lighting,
+                        awningCoffre: facadeState.awningCoffre,
+                        awningProjection: facadeState.awningProjection,
+                        awningValance: facadeState.awningValance,
+                        awningLedArms: facadeState.awningLedArms,
+                        awningSensor: facadeState.awningSensor
                     },
                     image: product.image
                 };
 
             } else if (currentType === "ceiling") {
                 // Ceiling rendering
+                const ceilingTilesGrid = document.getElementById("ceilingTilesGrid");
+                if (ceilingTilesGrid) {
+                    ceilingTilesGrid.style.boxShadow = (facadeState.ceilingPerimeterLed && isNightMode)
+                        ? "0 0 32px rgba(255, 244, 214, 0.5), inset 0 0 18px rgba(255, 244, 214, 0.25)"
+                        : "";
+                    ceilingTilesGrid.style.borderColor = facadeState.ceilingPerimeterLed ? "rgba(255, 232, 179, 0.7)" : "";
+                }
+
                 updateHudPill(500, 500, facadeState.ceilingArea, `${facadeState.ceilingArea} m²`);
                 const universalAddons = getUniversalServicesFee(500, 500);
+                const ceilingM2Rate = 28 + (facadeState.ceilingM2Extra || 0);
+                const perimeterLedFee = facadeState.ceilingPerimeterLed ? 140 : 0;
 
-                unitPrice = Math.round(399 + (facadeState.ceilingArea * 28) + (facadeState.ceilingLedCount * 45) + facadeState.typePrice + universalAddons);
+                unitPrice = Math.round(399 + (facadeState.ceilingArea * ceilingM2Rate) + (facadeState.ceilingLedCount * 45) + perimeterLedFee + facadeState.typePrice + universalAddons);
 
                 customizerItemPayload = {
                     id: product.id,
-                    name: `Faux Plafond Dalles 600×600 (${facadeState.ceilingArea} m²)`,
+                    name: `Faux Plafond (${facadeState.ceilingArea} m² · ${facadeState.ceilingSystem})`,
                     price: unitPrice,
                     quantity: Math.max(1, parseInt(productQuantity?.value, 10) || 1),
                     size: `Custom: ${facadeState.ceilingArea} m²`,
                     dimensions: `${facadeState.ceilingArea} m²`,
-                    material: "Dalles Minérales Acoustiques 600×600 mm",
-                    finish: `${facadeState.ceilingLedCount} Pavés LED Inclus`,
+                    material: facadeState.ceilingSystem,
+                    finish: `${facadeState.ceilingLedCount} Pavés LED Inclus${facadeState.ceilingPerimeterLed ? " · Gorge LED Périphérique" : ""}`,
                     customText: "",
                     options: {
                         type: "ceiling",
                         area: facadeState.ceilingArea,
                         dimensions: `${facadeState.ceilingArea} m²`,
                         isCustomSize: true,
-                        ledCount: facadeState.ceilingLedCount
+                        ledCount: facadeState.ceilingLedCount,
+                        ceilingSystem: facadeState.ceilingSystem,
+                        ceilingPerimeterLed: facadeState.ceilingPerimeterLed
                     },
                     image: product.image
                 };
@@ -2455,35 +2671,91 @@ function initMainApp() {
                 if (facadeCassetteBoard) {
                     const isBacklit = facadeState.lighting === "led-backlit" || facadeState.lighting === "led-edge";
                     facadeCassetteBoard.classList.toggle("board-backlit-glow", isNightMode && isBacklit);
+
+                    if (currentType === "lightbox") {
+                        if (facadeState.shape === "round") {
+                            facadeCassetteBoard.style.borderRadius = "50%";
+                            facadeCassetteBoard.style.width = "min(210px, 72vw)";
+                            facadeCassetteBoard.style.height = "min(210px, 72vw)";
+                        } else if (facadeState.shape === "square") {
+                            facadeCassetteBoard.style.borderRadius = "10px";
+                            facadeCassetteBoard.style.width = "min(220px, 72vw)";
+                            facadeCassetteBoard.style.height = "min(220px, 72vw)";
+                        } else {
+                            facadeCassetteBoard.style.borderRadius = "";
+                            facadeCassetteBoard.style.width = "";
+                            facadeCassetteBoard.style.height = "";
+                        }
+
+                        if (facadeState.frameColor === "Anodized Silver") {
+                            facadeCassetteBoard.style.borderColor = "#c4c9d4";
+                        } else if (facadeState.frameColor === "RAL 7016 Anthracite") {
+                            facadeCassetteBoard.style.borderColor = "#4b525c";
+                        } else {
+                            facadeCassetteBoard.style.borderColor = "";
+                        }
+                    } else {
+                        facadeCassetteBoard.style.borderRadius = "";
+                        facadeCassetteBoard.style.width = "";
+                        facadeCassetteBoard.style.height = "";
+                        facadeCassetteBoard.style.borderColor = "";
+                    }
+
+                    if (isNightMode && isBacklit) {
+                        const kelvinGlow = facadeState.ledKelvin.startsWith("3000K")
+                            ? "0 0 34px rgba(255, 214, 153, 0.42)"
+                            : facadeState.ledKelvin.startsWith("4000K")
+                                ? "0 0 34px rgba(255, 250, 236, 0.42)"
+                                : "0 0 34px rgba(210, 235, 255, 0.42)";
+                        facadeCassetteBoard.style.boxShadow = kelvinGlow;
+                    } else {
+                        facadeCassetteBoard.style.boxShadow = "";
+                    }
                 }
 
                 updateHudPill(facadeState.widthCm, facadeState.heightCm, 1, "Façade Magasin");
 
                 const areaM2 = (facadeState.widthCm * facadeState.heightCm) / 10000;
                 const universalAddons = getUniversalServicesFee(facadeState.widthCm, facadeState.heightCm);
+                const modeExtrasFee = (currentType === "lightbox")
+                    ? ((facadeState.facesPrice || 0) + (facadeState.shapePrice || 0) + (facadeState.depthPrice || 0))
+                    : ((facadeState.laminationPrice || 0) + (facadeState.drillingPrice || 0));
 
                 if (product.id === "caisson-lumineux") {
                     // Item 10: Caisson lumineux (Plexi + LED): 460 € / m² (PVC face: 390 € / m²)
                     const m2Rate = (facadeState.substrate === "plexi-opal") ? 460 : 390;
-                    unitPrice = Math.round(Math.max(460, areaM2 * m2Rate) + facadeState.lightingPrice + universalAddons);
+                    unitPrice = Math.round(Math.max(460, areaM2 * m2Rate) + facadeState.lightingPrice + modeExtrasFee + universalAddons);
                 } else if (product.id === "enseigne-drapeau") {
                     // Item 11: Enseigne drapeau double face: 850 € non-LED / 1 250 € LED
                     const isLed = (facadeState.lighting === "led-backlit" || facadeState.lighting === "led-edge");
                     const baseRate = isLed ? 1250 : 850;
-                    unitPrice = Math.round(baseRate + facadeState.typePrice + universalAddons);
+                    unitPrice = Math.round(baseRate + facadeState.typePrice + modeExtrasFee + universalAddons);
                 } else if (product.id === "aluminium-facades") {
                     // Item 2: Enseigne ACP / Dibond: 175 € / m² brut / 225 € / m² imprimé
                     const isPrinted = (facadeState.substrate === "alu-anthracite" || facadeState.substrate === "plexi-opal");
                     const m2Rate = isPrinted ? 225 : 175;
-                    unitPrice = Math.round(Math.max(175, areaM2 * m2Rate) + facadeState.lightingPrice + universalAddons);
+                    unitPrice = Math.round(Math.max(175, areaM2 * m2Rate) + facadeState.lightingPrice + modeExtrasFee + universalAddons);
                 } else {
                     // Item 1: Enseigne 2D Plate (PVC / Alu): 100 € / m²
-                    unitPrice = Math.round(Math.max(100, areaM2 * 100) + facadeState.substratePrice + facadeState.lightingPrice + universalAddons);
+                    unitPrice = Math.round(Math.max(100, areaM2 * 100) + facadeState.substratePrice + facadeState.lightingPrice + modeExtrasFee + universalAddons);
                 }
 
                 const sizeString = facadeState.isCustomDim
                     ? `Custom: ${facadeState.widthCm} × ${facadeState.heightCm} cm`
                     : `${facadeState.widthCm} × ${facadeState.heightCm} cm`;
+
+                const finishParts = [`Éclairage ${facadeState.lighting.toUpperCase()}`];
+                if (currentType === "lightbox") {
+                    finishParts.push(facadeState.faces === "double" ? "Double Face" : "Simple Face");
+                    finishParts.push(facadeState.shape);
+                    finishParts.push(facadeState.profileDepth);
+                    finishParts.push(facadeState.frameColor);
+                    if (facadeState.lighting !== "non-lit") finishParts.push(facadeState.ledKelvin);
+                } else {
+                    finishParts.push(facadeState.lamination);
+                    finishParts.push(facadeState.drilling);
+                }
+
                 customizerItemPayload = {
                     id: product.id,
                     name: `${product.name} (${facadeState.widthCm} × ${facadeState.heightCm} cm)`,
@@ -2492,7 +2764,7 @@ function initMainApp() {
                     size: sizeString,
                     dimensions: `${facadeState.widthCm} × ${facadeState.heightCm} cm`,
                     material: facadeState.substrate.toUpperCase(),
-                    finish: `Éclairage ${facadeState.lighting.toUpperCase()}`,
+                    finish: finishParts.join(" · "),
                     customText: facadeState.signText,
                     font: facadeState.font,
                     options: {
@@ -2502,7 +2774,17 @@ function initMainApp() {
                         dimensions: `${facadeState.widthCm} × ${facadeState.heightCm} cm`,
                         isCustomSize: facadeState.isCustomDim,
                         substrate: facadeState.substrate,
-                        lighting: facadeState.lighting
+                        lighting: facadeState.lighting,
+                        ...(currentType === "lightbox" ? {
+                            faces: facadeState.faces === "double" ? "Double-Sided (Double Face)" : "Single-Sided (Simple Face)",
+                            shape: facadeState.shape,
+                            profileDepth: facadeState.profileDepth,
+                            frameColor: facadeState.frameColor,
+                            ledKelvin: facadeState.lighting === "non-lit" ? "Non-Illuminated" : facadeState.ledKelvin
+                        } : {
+                            lamination: facadeState.lamination,
+                            drilling: facadeState.drilling
+                        })
                     },
                     image: product.image
                 };
@@ -2620,10 +2902,142 @@ function initMainApp() {
             facadeLightingSelect.addEventListener("change", function () {
                 facadeState.lighting = this.value;
                 const lightMap = {
-                    "led-backlit": 0, "led-edge": 45, "spotlights": 65,
+                    "led-backlit": 0, "led-edge": 45, "spotlights": 65, "non-lit": 0,
                     "awning-manual": 0, "awning-somfy": 140
                 };
                 facadeState.lightingPrice = lightMap[this.value] || 0;
+                renderFacade();
+            });
+        }
+
+        // Lightbox & Blade Sign Extras
+        document.querySelectorAll(".facade-faces-btn").forEach(btn => {
+            btn.addEventListener("click", function () {
+                document.querySelectorAll(".facade-faces-btn").forEach(b => b.classList.remove("active"));
+                this.classList.add("active");
+                facadeState.faces = this.getAttribute("data-faces") || "single";
+                facadeState.facesPrice = parseFloat(this.getAttribute("data-price")) || 0;
+                renderFacade();
+            });
+        });
+
+        document.querySelectorAll(".facade-shape-btn").forEach(btn => {
+            btn.addEventListener("click", function () {
+                document.querySelectorAll(".facade-shape-btn").forEach(b => b.classList.remove("active"));
+                this.classList.add("active");
+                facadeState.shape = this.getAttribute("data-shape") || "rectangle";
+                facadeState.shapePrice = parseFloat(this.getAttribute("data-price")) || 0;
+                renderFacade();
+            });
+        });
+
+        const facadeDepthSelect = document.getElementById("facadeDepthSelect");
+        if (facadeDepthSelect) {
+            facadeDepthSelect.addEventListener("change", function () {
+                facadeState.profileDepth = this.value;
+                const opt = this.options[this.selectedIndex];
+                facadeState.depthPrice = parseFloat(opt ? opt.getAttribute("data-price") : 0) || 0;
+                renderFacade();
+            });
+        }
+
+        const facadeFrameColorSelect = document.getElementById("facadeFrameColorSelect");
+        if (facadeFrameColorSelect) {
+            facadeFrameColorSelect.addEventListener("change", function () {
+                facadeState.frameColor = this.value;
+                renderFacade();
+            });
+        }
+
+        const facadeKelvinSelect = document.getElementById("facadeKelvinSelect");
+        if (facadeKelvinSelect) {
+            facadeKelvinSelect.addEventListener("change", function () {
+                facadeState.ledKelvin = this.value;
+                renderFacade();
+            });
+        }
+
+        // Flat Panel Extras
+        const facadeLaminationSelect = document.getElementById("facadeLaminationSelect");
+        if (facadeLaminationSelect) {
+            facadeLaminationSelect.addEventListener("change", function () {
+                facadeState.lamination = this.value;
+                const opt = this.options[this.selectedIndex];
+                facadeState.laminationPrice = parseFloat(opt ? opt.getAttribute("data-price") : 0) || 0;
+                renderFacade();
+            });
+        }
+
+        const facadeDrillingSelect = document.getElementById("facadeDrillingSelect");
+        if (facadeDrillingSelect) {
+            facadeDrillingSelect.addEventListener("change", function () {
+                facadeState.drilling = this.value;
+                const opt = this.options[this.selectedIndex];
+                facadeState.drillingPrice = parseFloat(opt ? opt.getAttribute("data-price") : 0) || 0;
+                renderFacade();
+            });
+        }
+
+        // Retractable Awning Extras
+        document.querySelectorAll(".awning-coffre-btn").forEach(btn => {
+            btn.addEventListener("click", function () {
+                document.querySelectorAll(".awning-coffre-btn").forEach(b => b.classList.remove("active"));
+                this.classList.add("active");
+                facadeState.awningCoffre = this.getAttribute("data-coffre") || "Monobloc";
+                facadeState.coffrePrice = parseFloat(this.getAttribute("data-price")) || 0;
+                renderFacade();
+            });
+        });
+
+        const awningProjectionSelect = document.getElementById("awningProjectionSelect");
+        if (awningProjectionSelect) {
+            awningProjectionSelect.addEventListener("change", function () {
+                facadeState.awningProjection = this.value;
+                const opt = this.options[this.selectedIndex];
+                facadeState.projectionPrice = parseFloat(opt ? opt.getAttribute("data-price") : 0) || 0;
+                renderFacade();
+            });
+        }
+
+        const awningValanceCheck = document.getElementById("awningValanceCheck");
+        if (awningValanceCheck) {
+            awningValanceCheck.addEventListener("change", function () {
+                facadeState.awningValance = this.checked;
+                renderFacade();
+            });
+        }
+
+        const awningLedArmsCheck = document.getElementById("awningLedArmsCheck");
+        if (awningLedArmsCheck) {
+            awningLedArmsCheck.addEventListener("change", function () {
+                facadeState.awningLedArms = this.checked;
+                renderFacade();
+            });
+        }
+
+        const awningSensorCheck = document.getElementById("awningSensorCheck");
+        if (awningSensorCheck) {
+            awningSensorCheck.addEventListener("change", function () {
+                facadeState.awningSensor = this.checked;
+                renderFacade();
+            });
+        }
+
+        // Suspended Ceiling Extras
+        const ceilingSystemSelect = document.getElementById("ceilingSystemSelect");
+        if (ceilingSystemSelect) {
+            ceilingSystemSelect.addEventListener("change", function () {
+                facadeState.ceilingSystem = this.value;
+                const opt = this.options[this.selectedIndex];
+                facadeState.ceilingM2Extra = parseFloat(opt ? opt.getAttribute("data-m2-extra") : 0) || 0;
+                renderFacade();
+            });
+        }
+
+        const ceilingEdgeCheck = document.getElementById("ceilingEdgeCheck");
+        if (ceilingEdgeCheck) {
+            ceilingEdgeCheck.addEventListener("change", function () {
+                facadeState.ceilingPerimeterLed = this.checked;
                 renderFacade();
             });
         }
@@ -2648,6 +3062,11 @@ function initMainApp() {
         coveragePrice: 0,
         windowOpt: "none",
         windowPrice: 0,
+        vinylGrade: "Polymeric Pro (5-7 yrs)",
+        vinylPrice: 0,
+        lamination: "Gloss UV Carwash Laminate",
+        laminationPrice: 0,
+        squeegeeKit: false,
         designMode: "upload", // "upload" | "text"
         fileName: "",
         fileSize: "",
@@ -2765,7 +3184,8 @@ function initMainApp() {
             else if (vehicleState.type === "large-van") vanSizeExtra = 200;
 
             const universalAddons = getUniversalServicesFee(500, 200);
-            const unitPrice = Math.round(coverageBase + vanSizeExtra + vehicleState.windowPrice + universalAddons);
+            const squeegeeFee = vehicleState.squeegeeKit ? 15 : 0;
+            const unitPrice = Math.max(50, Math.round(coverageBase + vanSizeExtra + vehicleState.windowPrice + (vehicleState.vinylPrice || 0) + (vehicleState.laminationPrice || 0) + squeegeeFee + universalAddons));
             customizerCalculatedUnitPrice = unitPrice;
             const qty = Math.max(1, parseInt(productQuantity?.value, 10) || 1);
             customizerCalculatedTotal = unitPrice * qty;
@@ -2796,8 +3216,8 @@ function initMainApp() {
                 quantity: qty,
                 size: sizeVal,
                 dimensions: dimsVal,
-                material: "Vinyle Coulé 3D Polymère Hexis / 3M",
-                finish: `Finition Anti-UV Protection Carrosserie · Vitre: ${vehicleState.windowOpt.toUpperCase()}`,
+                material: vehicleState.vinylGrade,
+                finish: `${vehicleState.lamination} · Vitre: ${vehicleState.windowOpt.toUpperCase()}${vehicleState.squeegeeKit ? " · Kit Raclette Feutrine Inclus" : ""}`,
                 customText: summaryText,
                 font: vehicleState.designMode === "text" ? vehicleState.font : "Custom Artwork File",
                 fileName: vehicleState.fileName || "",
@@ -2805,8 +3225,12 @@ function initMainApp() {
                 options: {
                     vehicleType: vehicleState.type,
                     makeModel: vehicleState.makeModel,
+                    year: vehicleState.year,
                     coverage: vehicleState.coverage,
                     window: vehicleState.windowOpt,
+                    vinylGrade: vehicleState.vinylGrade,
+                    lamination: vehicleState.lamination,
+                    squeegeeKit: vehicleState.squeegeeKit,
                     designMode: vehicleState.designMode,
                     fileName: vehicleState.fileName,
                     designNotes: vehicleState.designNotes,
@@ -3011,6 +3435,34 @@ function initMainApp() {
             });
         });
 
+        document.querySelectorAll(".vehicle-vinyl-btn").forEach(btn => {
+            btn.addEventListener("click", function () {
+                document.querySelectorAll(".vehicle-vinyl-btn").forEach(b => b.classList.remove("active"));
+                this.classList.add("active");
+                vehicleState.vinylGrade = this.getAttribute("data-vinyl") || "Polymeric Pro (5-7 yrs)";
+                vehicleState.vinylPrice = parseFloat(this.getAttribute("data-price")) || 0;
+                renderVehicle();
+            });
+        });
+
+        document.querySelectorAll(".vehicle-lamination-btn").forEach(btn => {
+            btn.addEventListener("click", function () {
+                document.querySelectorAll(".vehicle-lamination-btn").forEach(b => b.classList.remove("active"));
+                this.classList.add("active");
+                vehicleState.lamination = this.getAttribute("data-lam") || "Gloss UV Carwash Laminate";
+                vehicleState.laminationPrice = parseFloat(this.getAttribute("data-price")) || 0;
+                renderVehicle();
+            });
+        });
+
+        const vehicleSqueegeeCheck = document.getElementById("vehicleSqueegeeCheck");
+        if (vehicleSqueegeeCheck) {
+            vehicleSqueegeeCheck.addEventListener("change", function () {
+                vehicleState.squeegeeKit = this.checked;
+                renderVehicle();
+            });
+        }
+
         renderVehicle();
         return renderVehicle;
     }
@@ -3026,8 +3478,14 @@ function initMainApp() {
         font: "'Libre Franklin', sans-serif",
         cut: "die-cut",
         cutPrice: 0,
+        shape: "die-cut",
+        format: "Individual Cut (À l'unité)",
+        formatPrice: 0,
+        rollDirection: "0° Top Edge First",
         sheen: "gloss",
         sheenPrice: 0,
+        substrate: "White Polymeric UV Vinyl",
+        substratePrice: 0,
         prepress: false
     };
 
@@ -3039,6 +3497,21 @@ function initMainApp() {
         const stickerHeightCm = document.getElementById("stickerHeightCm");
         const stickerText = document.getElementById("stickerText");
         const stickerPrepressCheck = document.getElementById("stickerPrepressCheck");
+        const stickerRollDirectionRow = document.getElementById("stickerRollDirectionRow");
+        const stickerRollSelect = document.getElementById("stickerRollSelect");
+        const stickerSubstrateSelect = document.getElementById("stickerSubstrateSelect");
+
+        const isWallSticker = product.id === "wall-stickers";
+        if (isWallSticker && stickerSubstrateSelect) {
+            stickerSubstrateSelect.value = "Removable Wall Vinyl";
+            stickerState.substrate = "Removable Wall Vinyl";
+            stickerState.substratePrice = 0;
+            const wallOpt = Array.from(stickerSubstrateSelect.options).find(o => o.value === "Removable Wall Vinyl");
+            if (wallOpt) wallOpt.textContent = "Removable Painted-Wall Fabric Vinyl (+€0 Included)";
+        } else {
+            stickerState.substrate = "White Polymeric UV Vinyl";
+            stickerState.substratePrice = 0;
+        }
 
         function renderStickers() {
             const rawText = (stickerText ? stickerText.value : "") || "CUSTOM STICKER";
@@ -3052,13 +3525,52 @@ function initMainApp() {
                 stickerArtworkCanvas.className = "sticker-artwork-canvas";
                 stickerArtworkCanvas.classList.add(`sticker-${stickerState.cut}`);
                 stickerArtworkCanvas.classList.add(`sheen-${stickerState.sheen}`);
+
+                if (stickerState.shape === "circle") {
+                    stickerArtworkCanvas.style.borderRadius = "50%";
+                    stickerArtworkCanvas.style.width = "82%";
+                    stickerArtworkCanvas.style.height = "82%";
+                } else if (stickerState.shape === "square") {
+                    stickerArtworkCanvas.style.borderRadius = "6px";
+                    stickerArtworkCanvas.style.width = "82%";
+                    stickerArtworkCanvas.style.height = "82%";
+                } else if (stickerState.shape === "rectangle") {
+                    stickerArtworkCanvas.style.borderRadius = "6px";
+                    stickerArtworkCanvas.style.width = "92%";
+                    stickerArtworkCanvas.style.height = "62%";
+                } else {
+                    stickerArtworkCanvas.style.borderRadius = "";
+                    stickerArtworkCanvas.style.width = "";
+                    stickerArtworkCanvas.style.height = "";
+                }
+
+                if (stickerState.cut === "transfer") {
+                    stickerArtworkCanvas.style.background = "";
+                    stickerArtworkCanvas.style.backdropFilter = "";
+                } else if (stickerState.substrate === "Clear Transparent + White Ink") {
+                    stickerArtworkCanvas.style.background = "rgba(255, 255, 255, 0.58)";
+                    stickerArtworkCanvas.style.backdropFilter = "blur(3px)";
+                } else if (stickerState.substrate === "Metallic Gold/Silver Vinyl") {
+                    stickerArtworkCanvas.style.background = "linear-gradient(135deg, #f3e29a 0%, #d4af37 50%, #f5e6a8 100%)";
+                    stickerArtworkCanvas.style.backdropFilter = "";
+                } else if (stickerState.substrate === "Micro-Perforated Window Film") {
+                    stickerArtworkCanvas.style.background = "radial-gradient(rgba(0,0,0,0.22) 1px, transparent 1px) 0 0 / 6px 6px, #e2e8f0";
+                    stickerArtworkCanvas.style.backdropFilter = "";
+                } else {
+                    stickerArtworkCanvas.style.background = "";
+                    stickerArtworkCanvas.style.backdropFilter = "";
+                }
+            }
+
+            if (stickerRollDirectionRow) {
+                stickerRollDirectionRow.style.display = stickerState.format.startsWith("Industrial Rolls") ? "block" : "none";
             }
 
             if (stickerCutBadge) {
                 let badgeText = "Découpe à la Forme (Die-Cut)";
                 if (stickerState.cut === "kiss-cut") badgeText = "Mi-Chair en Planche (Kiss-Cut)";
                 if (stickerState.cut === "transfer") badgeText = "Lettrage Vinyle Transfert Échenillé";
-                stickerCutBadge.textContent = badgeText;
+                stickerCutBadge.textContent = `${badgeText} · ${stickerState.shape.toUpperCase()}`;
             }
 
             updateHudPill(stickerState.widthCm, stickerState.heightCm, 1, "Sticker Pro");
@@ -3091,7 +3603,13 @@ function initMainApp() {
             const areaCm2 = stickerState.widthCm * stickerState.heightCm;
             const surfaceRate = areaCm2 * 0.02;
             const prepressFee = stickerState.prepress ? 10 : 0;
-            const calculatedUnit = Math.max(8, Math.round((baseRate + surfaceRate + stickerState.cutPrice + stickerState.sheenPrice + prepressFee) * discountFactor));
+            const isRolls = stickerState.format.startsWith("Industrial Rolls");
+            const calculatedUnit = Math.max(
+                8,
+                Math.round(
+                    (baseRate + surfaceRate + stickerState.cutPrice + stickerState.sheenPrice + (stickerState.formatPrice || 0) + (stickerState.substratePrice || 0) + prepressFee) * discountFactor
+                )
+            );
 
             customizerCalculatedUnitPrice = calculatedUnit;
             customizerCalculatedTotal = calculatedUnit * qty;
@@ -3108,8 +3626,8 @@ function initMainApp() {
                 quantity: qty,
                 size: `Custom: ${stickerState.widthCm} × ${stickerState.heightCm} cm`,
                 dimensions: `${stickerState.widthCm} × ${stickerState.heightCm} cm`,
-                material: `Vinyle Adhésif Haute Résistance (${stickerState.sheen.toUpperCase()})`,
-                finish: `Découpe ${stickerState.cut.toUpperCase()}`,
+                material: `${stickerState.substrate} (${stickerState.sheen.toUpperCase()})`,
+                finish: `Découpe ${stickerState.cut.toUpperCase()} · Forme ${stickerState.shape.toUpperCase()} · ${stickerState.format}${isRolls ? ` (${stickerState.rollDirection})` : ""}`,
                 customText: rawText,
                 font: stickerState.font,
                 options: {
@@ -3118,7 +3636,11 @@ function initMainApp() {
                     dimensions: `${stickerState.widthCm} × ${stickerState.heightCm} cm`,
                     isCustomSize: true,
                     cut: stickerState.cut,
+                    stickerShape: stickerState.shape,
+                    stickerFormat: stickerState.format,
+                    rollDirection: isRolls ? stickerState.rollDirection : "",
                     sheen: stickerState.sheen,
+                    stickerSubstrate: stickerState.substrate,
                     prepress: stickerState.prepress
                 },
                 image: product.image
@@ -3195,6 +3717,32 @@ function initMainApp() {
             });
         });
 
+        document.querySelectorAll(".sticker-shape-btn").forEach(btn => {
+            btn.addEventListener("click", function () {
+                document.querySelectorAll(".sticker-shape-btn").forEach(b => b.classList.remove("active"));
+                this.classList.add("active");
+                stickerState.shape = this.getAttribute("data-shape") || "die-cut";
+                renderStickers();
+            });
+        });
+
+        document.querySelectorAll(".sticker-format-btn").forEach(btn => {
+            btn.addEventListener("click", function () {
+                document.querySelectorAll(".sticker-format-btn").forEach(b => b.classList.remove("active"));
+                this.classList.add("active");
+                stickerState.format = this.getAttribute("data-format") || "Individual Cut (À l'unité)";
+                stickerState.formatPrice = parseFloat(this.getAttribute("data-price")) || 0;
+                renderStickers();
+            });
+        });
+
+        if (stickerRollSelect) {
+            stickerRollSelect.addEventListener("change", function () {
+                stickerState.rollDirection = this.value;
+                renderStickers();
+            });
+        }
+
         document.querySelectorAll(".sticker-sheen-btn").forEach(btn => {
             btn.addEventListener("click", function () {
                 document.querySelectorAll(".sticker-sheen-btn").forEach(b => b.classList.remove("active"));
@@ -3204,6 +3752,16 @@ function initMainApp() {
                 renderStickers();
             });
         });
+
+        if (stickerSubstrateSelect) {
+            stickerSubstrateSelect.addEventListener("change", function () {
+                stickerState.substrate = this.value;
+                const opt = this.options[this.selectedIndex];
+                const rawPrice = parseFloat(opt ? opt.getAttribute("data-price") : 0) || 0;
+                stickerState.substratePrice = (isWallSticker && this.value === "Removable Wall Vinyl") ? 0 : rawPrice;
+                renderStickers();
+            });
+        }
 
         if (stickerPrepressCheck) {
             stickerPrepressCheck.addEventListener("change", function () {
@@ -3638,10 +4196,24 @@ function initMainApp() {
 
         let itemsHtml = "";
         cart.forEach((item, index) => {
+            const opt = Array.isArray(item.options) ? (item.options[0] || {}) : (item.options || {});
             let details = "";
             if (item.dimensions || item.size) details += `<p><strong>${isFr ? "Dimensions" : "Size"}:</strong> ${escapeHtml(item.dimensions || item.size)}</p>`;
             if (item.material) details += `<p><strong>${isFr ? "Matériau" : "Material"}:</strong> ${escapeHtml(item.material)}</p>`;
             if (item.finish) details += `<p><strong>${isFr ? "Finition" : "Finish"}:</strong> ${escapeHtml(item.finish)}</p>`;
+            if (item.color || item.colorName) details += `<p><strong>${isFr ? "Couleur" : "Color"}:</strong> ${escapeHtml(item.color || item.colorName)}</p>`;
+            if (item.acrylicCut) details += `<p><strong>${isFr ? "Découpe" : "Backing Cut"}:</strong> ${escapeHtml(item.acrylicCut)}${item.acrylicColor ? ` (${escapeHtml(item.acrylicColor)})` : ""}</p>`;
+            if (item.environment) details += `<p><strong>${isFr ? "Usage" : "Environment"}:</strong> ${escapeHtml(item.environment)}</p>`;
+            if (item.dimmer) details += `<p><strong>${isFr ? "Variateur" : "Dimmer"}:</strong> ${escapeHtml(item.dimmer)}</p>`;
+            if (item.mounting || opt.standoffOffset) details += `<p><strong>${isFr ? "Fixation" : "Mounting"}:</strong> ${escapeHtml(item.mounting || opt.standoffOffset)}</p>`;
+            if (opt.plugType || opt.cableStyle) details += `<p><strong>${isFr ? "Prise & Câble" : "Plug & Cable"}:</strong> ${escapeHtml([opt.plugType, opt.cableStyle].filter(Boolean).join(" · "))}</p>`;
+            if (opt.ledKelvin || opt.transformerIncluded) details += `<p><strong>${isFr ? "Éclairage LED" : "LED Spec"}:</strong> ${escapeHtml([opt.ledKelvin, opt.transformerIncluded ? (isFr ? "Transformateur inclus" : "Transformer included") : ""].filter(Boolean).join(" · "))}</p>`;
+            if (opt.acrylicPreset || opt.acrylicMarking || opt.acrylicPreDrill) details += `<p><strong>${isFr ? "Plaque" : "Plaque Spec"}:</strong> ${escapeHtml([opt.acrylicPreset, opt.acrylicMarking, opt.acrylicPreDrill ? (isFr ? "Pré-percée + entretoises" : "Pre-drilled + standoff caps") : ""].filter(Boolean).join(" · "))}</p>`;
+            if (opt.faces || opt.shape || opt.profileDepth || opt.frameColor) details += `<p><strong>${isFr ? "Caisson / Enseigne" : "Housing Spec"}:</strong> ${escapeHtml([opt.faces, opt.shape, opt.profileDepth, opt.frameColor].filter(Boolean).join(" · "))}</p>`;
+            if (opt.awningCoffre || opt.awningProjection) details += `<p><strong>${isFr ? "Store Banne" : "Awning Spec"}:</strong> ${escapeHtml([opt.awningCoffre, opt.awningProjection, opt.awningValance ? "Valance Imprimé" : "", opt.awningLedArms ? "LED Bras" : "", opt.awningSensor ? "Capteur Vent/Soleil" : ""].filter(Boolean).join(" · "))}</p>`;
+            if (opt.ceilingSystem) details += `<p><strong>${isFr ? "Plafond" : "Ceiling"}:</strong> ${escapeHtml(opt.ceilingSystem)}${opt.ceilingPerimeterLed ? " · Gorge LED Périphérique" : ""}</p>`;
+            if (opt.makeModel || opt.vinylGrade) details += `<p><strong>${isFr ? "Véhicule" : "Vehicle Spec"}:</strong> ${escapeHtml([opt.makeModel, opt.year ? String(opt.year) : "", opt.coverage, opt.vinylGrade, opt.squeegeeKit ? (isFr ? "Kit Raclette Feutrine" : "DIY Squeegee Kit") : ""].filter(Boolean).join(" · "))}</p>`;
+            if (opt.stickerShape || opt.stickerFormat || opt.rollDirection) details += `<p><strong>${isFr ? "Stickers" : "Sticker Spec"}:</strong> ${escapeHtml([opt.stickerShape, opt.stickerFormat, opt.rollDirection, opt.stickerSubstrate, opt.prepress ? "Prepress BAT" : ""].filter(Boolean).join(" · "))}</p>`;
             if (item.customText) details += `<p><strong>${isFr ? "Texte" : "Text"}:</strong> ${escapeHtml(item.customText)}</p>`;
             if (item.fileName) details += `<p><strong>${isFr ? "Fichier Maquette / BAT" : "Design File"}:</strong> <span style="color:#2563eb;font-weight:600;">${escapeHtml(item.fileName)}</span></p>`;
             if (item.designNotes) details += `<p><strong>${isFr ? "Instructions Atelier" : "Workshop Notes"}:</strong> ${escapeHtml(item.designNotes)}</p>`;

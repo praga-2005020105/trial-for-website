@@ -515,33 +515,46 @@
         // Load Orders from Supabase Cloud Database
         function getItemSpecsHtml(i) {
             const isEn = (window.getCurrentLanguage ? window.getCurrentLanguage() : 'en') === 'en';
+            const opt = Array.isArray(i.options) ? (i.options[0] && typeof i.options[0] === "object" ? i.options[0] : {}) : (i.options || {});
             const specs = [];
             if (i.customText) specs.push(`<strong>${isEn ? 'Text:' : 'Texte:'}</strong> "${escapeHtml(i.customText)}"`);
-            const fontVal = i.font || (i.options && i.options.font);
+            const fontVal = i.font || opt.font;
             if (fontVal) specs.push(`<strong>${isEn ? 'Font:' : 'Police:'}</strong> ${escapeHtml(fontVal)}`);
-            const sizeVal = i.dimensions || i.estimatedDimensions || i.size || (i.options && (i.options.dimensions || (i.options.widthCm && i.options.heightCm ? `${i.options.widthCm} × ${i.options.heightCm} cm` : i.options.sizeTier)));
+            const sizeVal = i.dimensions || i.estimatedDimensions || i.size || opt.dimensions || (opt.widthCm && opt.heightCm ? `${opt.widthCm} × ${opt.heightCm} cm` : opt.sizeTier);
             if (sizeVal) {
-                const isCustom = /custom|sur-mesure/i.test(String(sizeVal)) || (i.options && i.options.isCustomSize);
+                const isCustom = /custom|sur-mesure/i.test(String(sizeVal)) || opt.isCustomSize;
                 const badgeStyle = isCustom ? "color:#b91c1c;background:#fee2e2;border:1px solid #fca5a5;padding:1px 6px;border-radius:3px;font-weight:700;" : "";
                 specs.push(`<strong>${isEn ? 'Dimensions / Size:' : 'Dimensions / Taille:'}</strong> <span style="${badgeStyle}">${escapeHtml(sizeVal)}</span>`);
             }
-            const colorVal = i.color || i.colorName || (i.options && (i.options.colorName || i.options.colorHex));
+            const colorVal = i.color || i.colorName || opt.colorName || opt.colorHex;
             if (colorVal) specs.push(`<strong>${isEn ? 'Color:' : 'Couleur:'}</strong> ${escapeHtml(colorVal)}`);
-            const thickVal = i.thickness || (i.options && i.options.thickness);
+            const thickVal = i.thickness || opt.thickness;
             if (thickVal) specs.push(`<strong>${isEn ? 'Thickness:' : 'Relief:'}</strong> ${escapeHtml(thickVal)}`);
-            const matVal = i.material || (i.options && i.options.substrate);
+            const matVal = i.material || opt.substrate || opt.stickerSubstrate;
             if (matVal) specs.push(`<strong>${isEn ? 'Material:' : 'Matériau:'}</strong> ${escapeHtml(matVal)}`);
-            const cutVal = i.acrylicCut || (i.options && i.options.cutStyle) || (i.options && i.options.cut);
+            const cutVal = i.acrylicCut || opt.cutStyle || opt.cut;
             if (cutVal) specs.push(`<strong>${isEn ? 'Cut:' : 'Découpe:'}</strong> ${escapeHtml(cutVal)}`);
-            const finishVal = i.finish || (i.options && i.options.lighting);
+            const backVal = i.acrylicColor || opt.finishStyle || opt.sheen;
+            if (backVal) specs.push(`<strong>${isEn ? 'Backing:' : 'Support:'}</strong> ${escapeHtml(backVal)}`);
+            const finishVal = i.finish || opt.lighting;
             if (finishVal) specs.push(`<strong>${isEn ? 'Finish / Illumination:' : 'Finition / Éclairage:'}</strong> ${escapeHtml(finishVal)}`);
-            const dimmerVal = i.dimmer || (i.options && i.options.dimmer);
+            const dimmerVal = i.dimmer || opt.dimmer;
             if (dimmerVal) specs.push(`<strong>${isEn ? 'Dimmer:' : 'Variateur:'}</strong> ${escapeHtml(dimmerVal)}`);
-            const mountVal = i.mounting || (i.options && (i.options.mounting || i.options.fixing));
+            if (opt.plugType) specs.push(`<strong>${isEn ? 'Plug:' : 'Prise:'}</strong> ${escapeHtml(opt.plugType)}`);
+            if (opt.cableStyle) specs.push(`<strong>${isEn ? 'Cable:' : 'Câble:'}</strong> ${escapeHtml(opt.cableStyle)}`);
+            if (opt.ledKelvin) specs.push(`<strong>LED:</strong> ${escapeHtml(opt.ledKelvin)}${opt.transformerIncluded ? ' (+PSU)' : ''}`);
+            const mountVal = i.mounting || opt.mounting || opt.fixing;
             if (mountVal) specs.push(`<strong>${isEn ? 'Mounting:' : 'Fixation:'}</strong> ${escapeHtml(mountVal)}`);
-            const fileVal = i.fileName || (i.options && i.options.fileName);
+            if (opt.acrylicPreset) specs.push(`<strong>Plaque:</strong> ${escapeHtml([opt.acrylicPreset, opt.acrylicMarking, opt.acrylicPreDrill ? 'Pre-drilled' : ''].filter(Boolean).join(' · '))}`);
+            if (opt.faces || opt.shape || opt.profileDepth || opt.frameColor) specs.push(`<strong>Housing:</strong> ${escapeHtml([opt.faces, opt.shape, opt.profileDepth, opt.frameColor].filter(Boolean).join(' · '))}`);
+            if (opt.lamination || opt.drilling) specs.push(`<strong>Panel:</strong> ${escapeHtml([opt.lamination, opt.drilling].filter(Boolean).join(' · '))}`);
+            if (opt.awningCoffre || opt.awningProjection) specs.push(`<strong>Awning:</strong> ${escapeHtml([opt.awningCoffre, opt.awningProjection, opt.awningValance ? 'Valance' : '', opt.awningLedArms ? 'Arm LEDs' : '', opt.awningSensor ? 'Sensor' : ''].filter(Boolean).join(' · '))}`);
+            if (opt.ceilingSystem) specs.push(`<strong>Ceiling:</strong> ${escapeHtml(opt.ceilingSystem)}${opt.ceilingPerimeterLed ? ' (+Perimeter LED)' : ''}`);
+            if (opt.makeModel) specs.push(`<strong>${isEn ? 'Vehicle:' : 'Véhicule:'}</strong> ${escapeHtml([opt.makeModel, opt.year ? String(opt.year) : '', opt.coverage, opt.vinylGrade, opt.squeegeeKit ? 'Squeegee Kit' : ''].filter(Boolean).join(' · '))}`);
+            if (opt.stickerShape || opt.stickerFormat || opt.rollDirection) specs.push(`<strong>Stickers:</strong> ${escapeHtml([opt.stickerShape, opt.stickerFormat, opt.rollDirection, opt.prepress ? 'Prepress BAT' : ''].filter(Boolean).join(' · '))}`);
+            const fileVal = i.fileName || opt.fileName;
             if (fileVal) specs.push(`<span style="color:#2563eb;font-weight:700;">${isEn ? 'File:' : 'Fichier:'} ${escapeHtml(fileVal)}</span>`);
-            const notesVal = i.designNotes || (i.options && i.options.designNotes);
+            const notesVal = i.designNotes || opt.designNotes;
             if (notesVal) specs.push(`<strong>${isEn ? 'Instructions:' : 'Instructions:'}</strong> ${escapeHtml(notesVal)}`);
 
             if (!specs.length) return "";

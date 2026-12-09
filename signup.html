@@ -1509,35 +1509,44 @@
         }
 
         function getItemSpecsHtml(i) {
+            const opt = Array.isArray(i.options) ? (i.options[0] && typeof i.options[0] === "object" ? i.options[0] : {}) : (i.options || {});
             const specs = [];
             if (i.customText) specs.push(`<strong>Texte:</strong> "${escapeHtml(i.customText)}"`);
-            const fontVal = i.font || (i.options && i.options.font);
+            const fontVal = i.font || opt.font;
             if (fontVal) specs.push(`<strong>Police:</strong> ${escapeHtml(fontVal)}`);
-            const sizeVal = i.dimensions || i.estimatedDimensions || i.size || (i.options && (i.options.dimensions || (i.options.widthCm && i.options.heightCm ? `${i.options.widthCm} × ${i.options.heightCm} cm` : i.options.sizeTier)));
+            const sizeVal = i.dimensions || i.estimatedDimensions || i.size || opt.dimensions || (opt.widthCm && opt.heightCm ? `${opt.widthCm} × ${opt.heightCm} cm` : opt.sizeTier);
             if (sizeVal) specs.push(`<strong>Dimensions:</strong> ${escapeHtml(sizeVal)}`);
-            const colorVal = i.color || i.colorName || (i.options && (i.options.colorName || i.options.colorHex));
+            const colorVal = i.color || i.colorName || opt.colorName || opt.colorHex;
             if (colorVal) specs.push(`<strong>Couleur:</strong> ${escapeHtml(colorVal)}`);
-            const thickVal = i.thickness || (i.options && i.options.thickness);
+            const thickVal = i.thickness || opt.thickness;
             if (thickVal) specs.push(`<strong>Relief:</strong> ${escapeHtml(thickVal)}`);
-            const matVal = i.material || (i.options && i.options.substrate);
+            const matVal = i.material || opt.substrate || opt.stickerSubstrate;
             if (matVal) specs.push(`<strong>Matériau:</strong> ${escapeHtml(matVal)}`);
-            const cutVal = i.acrylicCut || (i.options && i.options.cutStyle) || (i.options && i.options.cut);
+            const cutVal = i.acrylicCut || opt.cutStyle || opt.cut;
             if (cutVal) specs.push(`<strong>Découpe:</strong> ${escapeHtml(cutVal)}`);
-            const backVal = i.acrylicColor || (i.options && i.options.finishStyle);
+            const backVal = i.acrylicColor || opt.finishStyle || opt.sheen;
             if (backVal) specs.push(`<strong>Finition support:</strong> ${escapeHtml(backVal)}`);
-            const envVal = i.environment || (i.options && (i.options.waterproof ? 'Extérieur (Étanche IP67)' : 'Intérieur'));
+            const envVal = i.environment || (opt.waterproof ? 'Extérieur (Étanche IP67)' : '');
             if (envVal) specs.push(`<strong>Usage:</strong> ${escapeHtml(envVal)}`);
-            const dimmerVal = i.dimmer || (i.options && i.options.dimmer);
+            const dimmerVal = i.dimmer || opt.dimmer;
             if (dimmerVal) specs.push(`<strong>Variateur:</strong> ${escapeHtml(dimmerVal)}`);
-            const mountVal = i.mounting || (i.options && (i.options.mounting || i.options.fixing));
+            if (opt.plugType) specs.push(`<strong>Prise:</strong> ${escapeHtml(opt.plugType)}`);
+            if (opt.cableStyle) specs.push(`<strong>Câble:</strong> ${escapeHtml(opt.cableStyle)}`);
+            if (opt.ledKelvin) specs.push(`<strong>LED:</strong> ${escapeHtml(opt.ledKelvin)}${opt.transformerIncluded ? ' (+Transformateur)' : ''}`);
+            const mountVal = i.mounting || opt.mounting || opt.fixing;
             if (mountVal) specs.push(`<strong>Fixation:</strong> ${escapeHtml(mountVal)}`);
-            const finishVal = i.finish || (i.options && i.options.lighting);
+            if (opt.acrylicPreset) specs.push(`<strong>Plaque:</strong> ${escapeHtml([opt.acrylicPreset, opt.acrylicMarking, opt.acrylicPreDrill ? 'Pré-percée' : ''].filter(Boolean).join(' · '))}`);
+            if (opt.faces || opt.shape || opt.profileDepth || opt.frameColor) specs.push(`<strong>Caisson:</strong> ${escapeHtml([opt.faces, opt.shape, opt.profileDepth, opt.frameColor].filter(Boolean).join(' · '))}`);
+            if (opt.awningCoffre || opt.awningProjection) specs.push(`<strong>Store:</strong> ${escapeHtml([opt.awningCoffre, opt.awningProjection, opt.awningValance ? 'Lambrequin' : '', opt.awningLedArms ? 'LED Bras' : '', opt.awningSensor ? 'Capteur' : ''].filter(Boolean).join(' · '))}`);
+            if (opt.ceilingSystem) specs.push(`<strong>Plafond:</strong> ${escapeHtml(opt.ceilingSystem)}${opt.ceilingPerimeterLed ? ' (+Gorge LED)' : ''}`);
+            const finishVal = i.finish || opt.lighting;
             if (finishVal) specs.push(`<strong>Finition / Éclairage:</strong> ${escapeHtml(finishVal)}`);
-            const vehVal = i.options && (i.options.makeModel ? `${i.options.makeModel} (${i.options.coverage || ''})` : null);
+            const vehVal = opt.makeModel ? [opt.makeModel, opt.year ? String(opt.year) : '', opt.coverage, opt.vinylGrade, opt.squeegeeKit ? 'Kit Raclette' : ''].filter(Boolean).join(' · ') : null;
             if (vehVal) specs.push(`<strong>Véhicule:</strong> ${escapeHtml(vehVal)}`);
-            const fileVal = i.fileName || (i.options && i.options.fileName);
+            if (opt.stickerShape || opt.stickerFormat || opt.rollDirection) specs.push(`<strong>Stickers:</strong> ${escapeHtml([opt.stickerShape, opt.stickerFormat, opt.rollDirection, opt.prepress ? 'BAT Studio' : ''].filter(Boolean).join(' · '))}`);
+            const fileVal = i.fileName || opt.fileName;
             if (fileVal) specs.push(`<span style="color:#2563eb;font-weight:700;">Fichier: ${escapeHtml(fileVal)}</span>`);
-            const notesVal = i.designNotes || (i.options && i.options.designNotes);
+            const notesVal = i.designNotes || opt.designNotes;
             if (notesVal) specs.push(`<strong>Instructions:</strong> ${escapeHtml(notesVal)}`);
 
             if (!specs.length) return "";

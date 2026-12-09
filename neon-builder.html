@@ -13,7 +13,7 @@
     <meta property="og:title" content="Custom LED Neon Sign Builder — MY STICKERZ ENSEIGNE" />
     <meta property="og:description" content="Design custom neon signs with live Day/Night simulation and instant workshop pricing." />
 
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=20261209-1">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
     
     <!-- Google Fonts for Neon Typographies -->
@@ -320,6 +320,20 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Optional Custom Logo / Vector Shape Upload -->
+                        <div style="margin-top:14px;padding:12px 14px;background:#fafaf8;border:1px dashed #d4d4d0;border-radius:8px;">
+                            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+                                <label for="neonLogoInput" style="font-size:12px;font-weight:700;color:#333;margin:0;cursor:pointer;">
+                                    <i class="fa-solid fa-cloud-arrow-up"></i> Custom Logo / Shape File <span style="font-weight:500;color:#777;">(Optional · .AI, .EPS, .SVG, .PDF, .PNG)</span>
+                                </label>
+                                <input type="file" id="neonLogoInput" accept=".ai,.eps,.svg,.pdf,.png,.jpg,.jpeg" style="font-size:11px;max-width:100%;">
+                            </div>
+                            <div id="neonLogoFileStatus" style="display:none;margin-top:8px;font-size:11px;color:#059669;font-weight:600;align-items:center;justify-content:space-between;gap:8px;">
+                                <span id="neonLogoFileName"></span>
+                                <button type="button" id="neonLogoClearBtn" style="background:none;border:none;color:#dc2626;font-size:11px;font-weight:700;cursor:pointer;">✕ Remove</button>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- STEP 2: NEON COLOR PALETTE -->
@@ -545,13 +559,58 @@
                         <div class="neon-options-grid" id="neonMountGrid">
                             <button type="button" class="neon-option-card active" data-mount="screws" data-extra="0" data-label="Wall Mounting Standoff Screws">
                                 <strong>Wall Standoff Screws</strong>
-                                <span>Sleek metallic pins for wall mounting</span>
+                                <span>Stainless wall pins</span>
                                 <span class="neon-price-badge">+€0</span>
                             </button>
                             <button type="button" class="neon-option-card" data-mount="hanging" data-extra="10" data-label="Ceiling Hanging Steel Wire Kit">
                                 <strong>Ceiling Hanging Kit</strong>
-                                <span>Adjustable stainless steel suspension wire</span>
+                                <span>Stainless suspension wire</span>
                                 <span class="neon-price-badge">+€10</span>
+                            </button>
+                            <button type="button" class="neon-option-card" data-mount="strips" data-extra="0" data-label="3M Damage-Free Mounting Strips">
+                                <strong>3M Adhesive Strips</strong>
+                                <span>No-drill wall mounting</span>
+                                <span class="neon-price-badge">+€0</span>
+                            </button>
+                            <button type="button" class="neon-option-card" data-mount="stand" data-extra="15" data-label="Acrylic Desk / Table Stand">
+                                <strong>Acrylic Table Stand</strong>
+                                <span>Freestanding shelf base</span>
+                                <span class="neon-price-badge">+€15</span>
+                            </button>
+                        </div>
+
+                        <label style="font-size:12px;font-weight:700;display:block;margin:14px 0 6px;color:#444;">Power Plug Standard (12V Transformer Included):</label>
+                        <div class="neon-options-grid neon-options-grid-3" id="neonPlugGrid">
+                            <button type="button" class="neon-option-card active" data-plug="EU" data-label="EU / France Plug (Type E/F)">
+                                <strong>EU / France</strong>
+                                <span>230V · Type E/F</span>
+                            </button>
+                            <button type="button" class="neon-option-card" data-plug="UK" data-label="UK Plug (Type G)">
+                                <strong>UK</strong>
+                                <span>Type G adapter</span>
+                            </button>
+                            <button type="button" class="neon-option-card" data-plug="US" data-label="US / Canada Plug (Type A)">
+                                <strong>US / Canada</strong>
+                                <span>110V–240V Type A</span>
+                            </button>
+                        </div>
+
+                        <label style="font-size:12px;font-weight:700;display:block;margin:14px 0 6px;color:#444;">Power Cord Color &amp; Length:</label>
+                        <div class="neon-options-grid neon-options-grid-3" id="neonCableGrid">
+                            <button type="button" class="neon-option-card active" data-cable="clear-2m" data-extra="0" data-label="Transparent Cable (2m)">
+                                <strong>Transparent (2m)</strong>
+                                <span>Discreet clear wire</span>
+                                <span class="neon-price-badge">+€0</span>
+                            </button>
+                            <button type="button" class="neon-option-card" data-cable="black-2m" data-extra="0" data-label="Black Studio Cable (2m)">
+                                <strong>Black Cord (2m)</strong>
+                                <span>Pro studio cable</span>
+                                <span class="neon-price-badge">+€0</span>
+                            </button>
+                            <button type="button" class="neon-option-card" data-cable="ext-5m" data-extra="12" data-label="Long Extension Cable (5m)">
+                                <strong>5m Extension</strong>
+                                <span>Distant wall socket</span>
+                                <span class="neon-price-badge">+€12</span>
                             </button>
                         </div>
                     </div>
@@ -657,7 +716,7 @@
 
     <!-- SHARED GLOBAL CONTROLLERS -->
     <script src="js/language-switch.js"></script>
-    <script src="js/script.js"></script>
+    <script src="js/script.js?v=20261209-1"></script>
 
     <!-- DEDICATED VANILLA JS NEON BUILDER CONTROLLER -->
     <script>
@@ -693,6 +752,12 @@
             mountKey: "screws",
             mountLabel: "Wall Mounting Standoff Screws",
             mountExtra: 0,
+            plugType: "EU",
+            plugLabel: "EU / France Plug (Type E/F)",
+            cableKey: "clear-2m",
+            cableLabel: "Transparent Cable (2m)",
+            cableExtra: 0,
+            fileName: "",
             quantity: 1,
             isLightsOn: true,
             isNightMode: true,
@@ -759,7 +824,7 @@
             const basePrice = 350; // Base starting baseline (350 € HT)
             const charCharge = dims.chars * state.charRate;
             const lineCharge = dims.lines > 1 ? (dims.lines - 1) * 25 : 0;
-            const addOns = state.acrylicCutExtra + state.acrylicFinishExtra + state.outdoorExtra + state.dimmerExtra + state.mountExtra;
+            const addOns = state.acrylicCutExtra + state.acrylicFinishExtra + state.outdoorExtra + state.dimmerExtra + state.mountExtra + (state.cableExtra || 0);
 
             const unitPrice = Math.round((basePrice + charCharge + lineCharge + addOns) * 100) / 100;
             return {
@@ -992,10 +1057,53 @@
                 this.classList.add("active");
                 state.mountKey = this.getAttribute("data-mount");
                 state.mountLabel = this.getAttribute("data-label");
-                state.mountExtra = parseFloat(this.getAttribute("data-extra"));
+                state.mountExtra = parseFloat(this.getAttribute("data-extra")) || 0;
                 updateSimulator();
             });
         });
+
+        // Step 6: Plug Type & Cable
+        document.querySelectorAll("#neonPlugGrid .neon-option-card").forEach(card => {
+            card.addEventListener("click", function () {
+                document.querySelectorAll("#neonPlugGrid .neon-option-card").forEach(c => c.classList.remove("active"));
+                this.classList.add("active");
+                state.plugType = this.getAttribute("data-plug");
+                state.plugLabel = this.getAttribute("data-label");
+            });
+        });
+
+        document.querySelectorAll("#neonCableGrid .neon-option-card").forEach(card => {
+            card.addEventListener("click", function () {
+                document.querySelectorAll("#neonCableGrid .neon-option-card").forEach(c => c.classList.remove("active"));
+                this.classList.add("active");
+                state.cableKey = this.getAttribute("data-cable");
+                state.cableLabel = this.getAttribute("data-label");
+                state.cableExtra = parseFloat(this.getAttribute("data-extra")) || 0;
+                updateSimulator();
+            });
+        });
+
+        // Optional Logo File Upload
+        const neonLogoInput = document.getElementById("neonLogoInput");
+        const neonLogoFileStatus = document.getElementById("neonLogoFileStatus");
+        const neonLogoFileName = document.getElementById("neonLogoFileName");
+        const neonLogoClearBtn = document.getElementById("neonLogoClearBtn");
+        if (neonLogoInput) {
+            neonLogoInput.addEventListener("change", function () {
+                const file = this.files && this.files[0];
+                if (!file) return;
+                state.fileName = file.name;
+                if (neonLogoFileName) neonLogoFileName.textContent = "Attached: " + file.name;
+                if (neonLogoFileStatus) neonLogoFileStatus.style.display = "flex";
+            });
+        }
+        if (neonLogoClearBtn) {
+            neonLogoClearBtn.addEventListener("click", function () {
+                state.fileName = "";
+                if (neonLogoInput) neonLogoInput.value = "";
+                if (neonLogoFileStatus) neonLogoFileStatus.style.display = "none";
+            });
+        }
 
         // Wall texture controls
         document.querySelectorAll(".neon-wall-btn").forEach(btn => {
@@ -1063,12 +1171,16 @@
                 environment: state.isOutdoor ? "Outdoor (IP67)" : "Indoor (IP20)",
                 dimmer: state.dimmerLabel,
                 mounting: state.mountLabel,
+                fileName: state.fileName || "",
                 options: {
                     sizeTier: state.sizeTier,
                     widthCm: dims.width,
                     heightCm: dims.height,
                     dimensions: `${dims.width} × ${dims.height} cm`,
-                    isCustomSize: isCustom
+                    isCustomSize: isCustom,
+                    plugType: state.plugLabel,
+                    cableStyle: state.cableLabel,
+                    fileName: state.fileName || ""
                 },
                 image: "images/neon-signs.jpg"
             };

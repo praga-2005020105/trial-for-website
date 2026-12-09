@@ -18,7 +18,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Anton&family=Audiowide&family=Barlow+Condensed:wght@600;700;800&family=Bebas+Neue&family=Bungee&family=Caveat:wght@600;700&family=Cinzel:wght@600;700;800&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Dancing+Script:wght@600;700&family=Great+Vibes&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&family=Libre+Franklin:wght@600;700;800;900&family=Limelight&family=Monoton&family=Montserrat:wght@500;600;700;800&family=Orbitron:wght@600;700;800;900&family=Oswald:wght@500;600;700&family=Outfit:wght@500;600;700;800&family=Pacifico&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Poppins:wght@500;600;700;800&family=Prata&family=Raleway:wght@600;700;800&family=Righteous&family=Sacramento&family=Satisfy&family=Shrikhand&family=Syncopate:wght@700&family=Teko:wght@600;700&family=Yellowtail&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=20261209-1">
 </head>
 <body>
 
@@ -613,6 +613,41 @@
                             Custom letter height machined to the millimeter in our workshop.
                         </p>
                     </div>
+
+                    <!-- Acrylic Plaque Specific Format & Marking (Shown for acrylic-signs-displays) -->
+                    <div id="acrylicPlaqueExtras" style="display:none;margin-top:12px;padding:12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:6px;">
+                        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:8px;">Professional Plaque Format Presets:</label>
+                        <div class="config-grid-2" style="margin-bottom:10px;">
+                            <button type="button" class="option-btn-card acrylic-preset-btn active" data-w="30" data-h="20" data-label="Medical / Santé (30 × 20 cm)">
+                                <strong>Medical / Cabinet</strong>
+                                <span>30 × 20 cm Standard</span>
+                            </button>
+                            <button type="button" class="option-btn-card acrylic-preset-btn" data-w="25" data-h="15" data-label="Legal / Avocat (25 × 15 cm)">
+                                <strong>Avocat / Juridique</strong>
+                                <span>25 × 15 cm Format</span>
+                            </button>
+                            <button type="button" class="option-btn-card acrylic-preset-btn" data-w="40" data-h="30" data-label="Corporate Office (40 × 30 cm)">
+                                <strong>Entreprise XL</strong>
+                                <span>40 × 30 cm Accueil</span>
+                            </button>
+                            <button type="button" class="option-btn-card acrylic-preset-btn" data-w="20" data-h="20" data-label="Door Sign (20 × 20 cm)">
+                                <strong>Signalétique Porte</strong>
+                                <span>20 × 20 cm Compact</span>
+                            </button>
+                        </div>
+                        <div style="margin-bottom:10px;">
+                            <label for="acrylicMarkingSelect" style="font-size:12px;">Marking Method:</label>
+                            <select id="acrylicMarkingSelect">
+                                <option value="uv-print" selected>UV Full-Color Direct Print (+€0)</option>
+                                <option value="back-engraved">Backside Laser Engraving / Gravure (+€15)</option>
+                                <option value="cut-vinyl">Precision Cut Vinyl Overlay (+€0)</option>
+                            </select>
+                        </div>
+                        <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:12px;">
+                            <input type="checkbox" id="acrylicPreDrillCheck" checked style="width:16px;height:16px;accent-color:var(--accent-crimson);">
+                            <span>Pre-drill 4 corner mounting holes + Standoff Cap hardware (+€0)</span>
+                        </label>
+                    </div>
                 </div>
 
                 <div class="config-card">
@@ -655,6 +690,9 @@
                             <option value="acrylic-clear" data-i18n="reliefMatAcrylicClear">Cast Clear Acrylic (+€20)</option>
                             <option value="acrylic-frosted" data-i18n="reliefMatAcrylicFrosted">Frosted Cast Acrylic (+€25)</option>
                             <option value="acrylic-black" data-i18n="reliefMatAcrylicBlack">Smoked Gloss Black Acrylic (+€25)</option>
+                            <option value="alu-brushed">Brushed Aluminium 3mm (+€25)</option>
+                            <option value="mirror-inox">Mirror Stainless Steel / Gold (+€45)</option>
+                            <option value="natural-wood">Natural CNC Wood — Birch / Oak (+€20)</option>
                         </select>
                     </div>
 
@@ -662,6 +700,15 @@
                         <label for="reliefHexColor" style="margin:0;" data-i18n="reliefRalHexLabel">Custom HEX or RAL Paint Shade:</label>
                         <input type="color" id="reliefHexColor" value="#ff0f39" style="width:44px;height:36px;padding:0;border:none;cursor:pointer;">
                         <input type="text" id="reliefRalCodeInput" placeholder="RAL 3020" style="width:120px;">
+                    </div>
+
+                    <div style="margin-top:12px;">
+                        <label for="reliefEdgeSelect" style="font-size:12px;">Side Edge / Return Finish (Chant):</label>
+                        <select id="reliefEdgeSelect">
+                            <option value="factory" selected>Raw Factory Machined Edge (+€0)</option>
+                            <option value="painted-match">Custom Painted Edge Matching Front (+€25)</option>
+                            <option value="translucent-lit">Diffusing Acrylic Side Return (Chant Lumineux) (+€0)</option>
+                        </select>
                     </div>
                 </div>
 
@@ -684,6 +731,33 @@
                             <span data-i18n="reliefLedFrontSub">Direct illumination (+€115)</span>
                         </button>
                     </div>
+
+                    <!-- LED Color Temperature & 12V Power Supply (Shown when LED is active) -->
+                    <div id="reliefLedExtras" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.1);">
+                        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:8px;">LED Color Temperature:</label>
+                        <div class="config-grid-4" style="margin-bottom:12px;">
+                            <button type="button" class="option-btn-card relief-kelvin-btn" data-kelvin="3000K Warm" data-glow="#fde68a" data-price="0">
+                                <strong>3000K</strong>
+                                <span>Warm White</span>
+                            </button>
+                            <button type="button" class="option-btn-card relief-kelvin-btn" data-kelvin="4000K Neutral" data-glow="#fef3c7" data-price="0">
+                                <strong>4000K</strong>
+                                <span>Neutral</span>
+                            </button>
+                            <button type="button" class="option-btn-card relief-kelvin-btn active" data-kelvin="6000K Cool" data-glow="#e0f2fe" data-price="0">
+                                <strong>6000K</strong>
+                                <span>Cool White</span>
+                            </button>
+                            <button type="button" class="option-btn-card relief-kelvin-btn" data-kelvin="RGB + Remote" data-glow="#ec4899" data-price="45">
+                                <strong>RGB LED</strong>
+                                <span>Multi (+€45)</span>
+                            </button>
+                        </div>
+                        <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:12px;">
+                            <input type="checkbox" id="reliefTransformerCheck" style="width:16px;height:16px;accent-color:var(--accent-crimson);">
+                            <span>Include Waterproof 12V IP67 LED Power Supply / Transformateur (+€45)</span>
+                        </label>
+                    </div>
                 </div>
 
                 <div class="config-card">
@@ -700,6 +774,14 @@
                             <strong data-i18n="reliefFixingStandoff">Click-on Standoffs</strong>
                             <span data-i18n="reliefFixingStandoffSub">15mm offset studs (+€25)</span>
                         </button>
+                    </div>
+                    <div id="reliefStandoffOffsetRow" style="display:none;margin-bottom:12px;">
+                        <label for="reliefOffsetSelect" style="font-size:12px;">Standoff Spacer Depth &amp; Finish:</label>
+                        <select id="reliefOffsetSelect">
+                            <option value="15mm Inox" selected>15 mm Brushed Inox Standard (+€0)</option>
+                            <option value="30mm Deep Black (+€10)">30 mm Matte Black Deep Halo (+€10)</option>
+                            <option value="50mm Brass Gold (+€20)">50 mm Brushed Brass Monumental (+€20)</option>
+                        </select>
                     </div>
                     <div>
                         <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
@@ -835,9 +917,147 @@
                         <option value="led-backlit" selected data-i18n="facadeLightBacklit">Internal LED Modules (+€0)</option>
                         <option value="led-edge" data-i18n="facadeLightEdgelit">Edge-lit Optical Diffuser (+€45)</option>
                         <option value="spotlights" data-i18n="facadeLightSpotlights">Overhead LED Spotlights (+€65)</option>
+                        <option value="non-lit">Non-Illuminated Panel (-€0)</option>
                         <option value="awning-manual" data-i18n="facadeLightManual">Manual Crank Handle (+€0)</option>
                         <option value="awning-somfy" data-i18n="facadeLightSomfy">Somfy RTS Motor &amp; Remote (+€140)</option>
                     </select>
+
+                    <!-- Lightbox & Blade Sign Extras (caisson-lumineux / enseigne-drapeau) -->
+                    <div id="facadeLightboxExtras" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.1);">
+                        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:8px;">Faces &amp; Sign Shape:</label>
+                        <div class="config-grid-2" style="margin-bottom:10px;">
+                            <button type="button" class="option-btn-card facade-faces-btn active" data-faces="single" data-price="0" data-label="Single-Sided (Simple Face)">
+                                <strong>Simple Face</strong>
+                                <span>Wall mount (+€0)</span>
+                            </button>
+                            <button type="button" class="option-btn-card facade-faces-btn" data-faces="double" data-price="120" data-label="Double-Sided (Double Face)">
+                                <strong>Double Face</strong>
+                                <span>Two-sided (+€120)</span>
+                            </button>
+                        </div>
+                        <div class="config-grid-3" style="margin-bottom:10px;">
+                            <button type="button" class="option-btn-card facade-shape-btn active" data-shape="rectangle" data-price="0" data-label="Rectangular">
+                                <strong>Rectangle</strong>
+                                <span>Standard (+€0)</span>
+                            </button>
+                            <button type="button" class="option-btn-card facade-shape-btn" data-shape="square" data-price="0" data-label="Square">
+                                <strong>Carré / Square</strong>
+                                <span>Balanced (+€0)</span>
+                            </button>
+                            <button type="button" class="option-btn-card facade-shape-btn" data-shape="round" data-price="40" data-label="Round / Circular">
+                                <strong>Rond / Round</strong>
+                                <span>Bistro blade (+€40)</span>
+                            </button>
+                        </div>
+                        <div class="config-grid-3">
+                            <div>
+                                <label for="facadeDepthSelect" style="font-size:11px;">Profile Depth:</label>
+                                <select id="facadeDepthSelect">
+                                    <option value="60mm Slim" data-price="0" selected>60 mm Slim (+€0)</option>
+                                    <option value="100mm Standard" data-price="30">100 mm Standard (+€30)</option>
+                                    <option value="130mm Deep" data-price="60">130 mm Deep (+€60)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="facadeFrameColorSelect" style="font-size:11px;">Frame RAL Finish:</label>
+                                <select id="facadeFrameColorSelect">
+                                    <option value="RAL 9005 Matte Black" selected>RAL 9005 Black</option>
+                                    <option value="Anodized Silver">Anodized Silver</option>
+                                    <option value="RAL 7016 Anthracite">RAL 7016 Anthracite</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="facadeKelvinSelect" style="font-size:11px;">LED Temperature:</label>
+                                <select id="facadeKelvinSelect">
+                                    <option value="6000K Cool White" selected>6000K Cool White</option>
+                                    <option value="4000K Neutral White">4000K Neutral</option>
+                                    <option value="3000K Warm White">3000K Warm</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Flat Alupanel / Dibond Extras (business-signs / aluminium-facades) -->
+                    <div id="facadeFlatExtras" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.1);">
+                        <div class="config-grid-2">
+                            <div>
+                                <label for="facadeLaminationSelect" style="font-size:11px;">Protective UV Lamination:</label>
+                                <select id="facadeLaminationSelect">
+                                    <option value="UV Matte Standard" data-price="0" selected>UV Matte Laminate (+€0)</option>
+                                    <option value="High-Gloss UV" data-price="15">High-Gloss Laminate (+€15)</option>
+                                    <option value="Anti-Graffiti Armor" data-price="35">Anti-Graffiti Armor (+€35)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="facadeDrillingSelect" style="font-size:11px;">Corners &amp; Pre-drilling:</label>
+                                <select id="facadeDrillingSelect">
+                                    <option value="Square Corners · No Holes" data-price="0" selected>Square · No Holes (+€0)</option>
+                                    <option value="4 Pre-drilled Holes" data-price="10">4 Corner Holes (+€10)</option>
+                                    <option value="Rounded Corners + Holes" data-price="15">Rounded + Holes (+€15)</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Retractable Awning Extras (retractable-awnings) -->
+                    <div id="facadeAwningExtras" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.1);">
+                        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:8px;">Cassette Enclosure (Coffre) &amp; Projection:</label>
+                        <div class="config-grid-3" style="margin-bottom:10px;">
+                            <button type="button" class="option-btn-card awning-coffre-btn active" data-coffre="Monobloc" data-price="0">
+                                <strong>Monobloc</strong>
+                                <span>Open frame (+€0)</span>
+                            </button>
+                            <button type="button" class="option-btn-card awning-coffre-btn" data-coffre="Semi-Coffre" data-price="120">
+                                <strong>Semi-Coffre</strong>
+                                <span>Half hood (+€120)</span>
+                            </button>
+                            <button type="button" class="option-btn-card awning-coffre-btn" data-coffre="Coffre Intégral" data-price="260">
+                                <strong>Coffre Intégral</strong>
+                                <span>Full alu seal (+€260)</span>
+                            </button>
+                        </div>
+                        <div style="margin-bottom:10px;">
+                            <label for="awningProjectionSelect" style="font-size:11px;">Forward Projection (Avancée):</label>
+                            <select id="awningProjectionSelect">
+                                <option value="1.50 m" data-price="0" selected>1.50 m Terrace Depth (+€0)</option>
+                                <option value="2.00 m" data-price="80">2.00 m Projection (+€80)</option>
+                                <option value="2.50 m" data-price="160">2.50 m Café Terrace (+€160)</option>
+                                <option value="3.00 m" data-price="250">3.00 m Deep Shade (+€250)</option>
+                                <option value="3.50 m" data-price="340">3.50 m Max Span (+€340)</option>
+                            </select>
+                        </div>
+                        <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
+                            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                                <input type="checkbox" id="awningValanceCheck" style="width:16px;height:16px;accent-color:var(--accent-crimson);">
+                                <span>Custom Printed Front Valance / Lambrequin (+€65)</span>
+                            </label>
+                            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                                <input type="checkbox" id="awningLedArmsCheck" style="width:16px;height:16px;accent-color:var(--accent-crimson);">
+                                <span>Integrated Arm LED Lighting (+€110)</span>
+                            </label>
+                            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                                <input type="checkbox" id="awningSensorCheck" style="width:16px;height:16px;accent-color:var(--accent-crimson);">
+                                <span>Somfy Eolis Wind &amp; Sun Sensor (+€95)</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Suspended Ceiling Extras (suspended-ceilings) -->
+                    <div id="facadeCeilingExtras" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.1);">
+                        <div style="margin-bottom:10px;">
+                            <label for="ceilingSystemSelect" style="font-size:11px;">Ceiling System &amp; Finish:</label>
+                            <select id="ceilingSystemSelect">
+                                <option value="Mineral Acoustic Tiles" data-m2-extra="0" selected>Mineral Acoustic Tiles 600×600 (+€0/m²)</option>
+                                <option value="PVC Stretch Matte/Satin" data-m2-extra="15">Hot-Stretch PVC Matte / Satin (+€15/m²)</option>
+                                <option value="Micro-Perforated Acoustic" data-m2-extra="22">Micro-Perforated High Acoustic (+€22/m²)</option>
+                                <option value="Backlit Translucent LED" data-m2-extra="35">Backlit Translucent Light Ceiling (+€35/m²)</option>
+                            </select>
+                        </div>
+                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;">
+                            <input type="checkbox" id="ceilingEdgeCheck" style="width:16px;height:16px;accent-color:var(--accent-crimson);">
+                            <span>Perimeter Ambient LED Cove Strip (+€140)</span>
+                        </label>
+                    </div>
                 </div>
 
             </div>
@@ -917,7 +1137,7 @@
                         </button>
                     </div>
                     <label data-i18n="vehicleWindowLabel">Rear Window Treatment</label>
-                    <div class="config-grid-3">
+                    <div class="config-grid-3" style="margin-bottom:14px;">
                         <button type="button" class="option-btn-card vehicle-window-btn active" data-win="none" data-price="0">
                             <strong data-i18n="vehicleWinNone">No Window Graphics</strong>
                             <span data-i18n="vehicleWinNoneSub">Bare glass (+€0)</span>
@@ -931,6 +1151,38 @@
                             <span data-i18n="vehicleWinMicroSub">Interior visibility (+€65)</span>
                         </button>
                     </div>
+
+                    <label style="font-size:12px;font-weight:700;display:block;margin-bottom:8px;">Vinyl Film Durability Grade:</label>
+                    <div class="config-grid-3" style="margin-bottom:14px;">
+                        <button type="button" class="option-btn-card vehicle-vinyl-btn" data-vinyl="Monomeric Eco (2-3 yrs)" data-price="-40">
+                            <strong>Monomère Eco</strong>
+                            <span>Flat doors 2–3 yrs (-€40)</span>
+                        </button>
+                        <button type="button" class="option-btn-card vehicle-vinyl-btn active" data-vinyl="Polymeric Pro (5-7 yrs)" data-price="0">
+                            <strong>Polymère Pro</strong>
+                            <span>Light curves 5–7 yrs (+€0)</span>
+                        </button>
+                        <button type="button" class="option-btn-card vehicle-vinyl-btn" data-vinyl="Cast 3D Premium (7-10 yrs)" data-price="180">
+                            <strong>Vinyle Coulé 3D</strong>
+                            <span>Deep recesses 10 yrs (+€180)</span>
+                        </button>
+                    </div>
+
+                    <label style="font-size:12px;font-weight:700;display:block;margin-bottom:8px;">Anti-UV Carwash Lamination &amp; DIY Kit:</label>
+                    <div class="config-grid-2" style="margin-bottom:12px;">
+                        <button type="button" class="option-btn-card vehicle-lamination-btn active" data-lam="Gloss UV Carwash Laminate" data-price="0">
+                            <strong>Pelliculage Brillant</strong>
+                            <span>High-gloss wash shield (+€0)</span>
+                        </button>
+                        <button type="button" class="option-btn-card vehicle-lamination-btn" data-lam="Satin / Matte UV Laminate" data-price="35">
+                            <strong>Pelliculage Mat Satin</strong>
+                            <span>Stealth matte shield (+€35)</span>
+                        </button>
+                    </div>
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;">
+                        <input type="checkbox" id="vehicleSqueegeeCheck" style="width:16px;height:16px;accent-color:var(--accent-crimson);">
+                        <span>Include DIY Felt Squeegee &amp; Application Prep Kit (+€15)</span>
+                    </label>
                 </div>
 
                 <div class="config-card">
@@ -1080,7 +1332,7 @@
                         </select>
                     </div>
                     <label data-i18n="stickerCutLabel">Atelier Die-Cut Style</label>
-                    <div class="config-grid-3">
+                    <div class="config-grid-3" style="margin-bottom:14px;">
                         <button type="button" class="option-btn-card sticker-cut-btn active" data-cut="die-cut" data-price="0">
                             <strong data-i18n="stickerCutDie">Die-Cut (Contour)</strong>
                             <span data-i18n="stickerCutDieSub">Custom outline (+€0)</span>
@@ -1093,6 +1345,51 @@
                             <strong data-i18n="stickerCutTransfer">Transfer Lettering</strong>
                             <span data-i18n="stickerCutTransferSub">Application tape (+€10)</span>
                         </button>
+                    </div>
+
+                    <label style="font-size:12px;font-weight:700;display:block;margin-bottom:8px;">Sticker Shape (Forme):</label>
+                    <div class="config-grid-4" style="margin-bottom:14px;">
+                        <button type="button" class="option-btn-card sticker-shape-btn active" data-shape="die-cut">
+                            <strong>Contour</strong>
+                            <span>Custom path</span>
+                        </button>
+                        <button type="button" class="option-btn-card sticker-shape-btn" data-shape="circle">
+                            <strong>Circle</strong>
+                            <span>Rond / Round</span>
+                        </button>
+                        <button type="button" class="option-btn-card sticker-shape-btn" data-shape="square">
+                            <strong>Square</strong>
+                            <span>Carré</span>
+                        </button>
+                        <button type="button" class="option-btn-card sticker-shape-btn" data-shape="rectangle">
+                            <strong>Rectangle</strong>
+                            <span>Standard</span>
+                        </button>
+                    </div>
+
+                    <label style="font-size:12px;font-weight:700;display:block;margin-bottom:8px;">Delivery Format (Conditionnement):</label>
+                    <div class="config-grid-3">
+                        <button type="button" class="option-btn-card sticker-format-btn active" data-format="Individual Cut (À l'unité)" data-price="0">
+                            <strong>Individual</strong>
+                            <span>Cut singles (+€0)</span>
+                        </button>
+                        <button type="button" class="option-btn-card sticker-format-btn" data-format="Easy-Peel Sheets (En planche)" data-price="5">
+                            <strong>Sheets</strong>
+                            <span>En planche (+€5)</span>
+                        </button>
+                        <button type="button" class="option-btn-card sticker-format-btn" data-format="Industrial Rolls (En rouleau)" data-price="15">
+                            <strong>Rolls</strong>
+                            <span>Dispenser (+€15)</span>
+                        </button>
+                    </div>
+                    <div id="stickerRollDirectionRow" style="display:none;margin-top:10px;">
+                        <label for="stickerRollSelect" style="font-size:11px;">Roll Winding Orientation (Sens d'enroulement):</label>
+                        <select id="stickerRollSelect">
+                            <option value="0° Top Edge First" selected>0° Top Edge Out First</option>
+                            <option value="180° Bottom First">180° Bottom Edge First</option>
+                            <option value="90° Left First">90° Left Edge First</option>
+                            <option value="270° Right First">270° Right Edge First</option>
+                        </select>
                     </div>
                 </div>
 
@@ -1118,6 +1415,18 @@
                             <strong data-i18n="stickerSheenFrosted">Frosted Etched Window</strong>
                             <span data-i18n="stickerSheenFrostedSub">Glass etch look (+€12)</span>
                         </button>
+                    </div>
+
+                    <div style="margin-top:14px;">
+                        <label for="stickerSubstrateSelect" style="font-size:12px;">Vinyl Substrate &amp; White Ink / Wall Adhesive:</label>
+                        <select id="stickerSubstrateSelect">
+                            <option value="White Polymeric UV Vinyl" data-price="0" selected>White Outdoor UV Vinyl (Permanent +€0)</option>
+                            <option value="Clear Transparent + White Ink" data-price="18">Clear Transparent + White Ink Underbase (+€18)</option>
+                            <option value="Metallic Gold/Silver Vinyl" data-price="20">Metallic Brushed Gold / Silver Film (+€20)</option>
+                            <option value="Micro-Perforated Window Film" data-price="25">One-Way Micro-Perforated Storefront (+€25)</option>
+                            <option value="Removable Wall Vinyl" data-price="10">Removable Painted-Wall Fabric Vinyl (+€10)</option>
+                            <option value="High-Tack Brick/Concrete Wall" data-price="22">High-Tack Textured Brick / Concrete (+€22)</option>
+                        </select>
                     </div>
 
                     <div style="margin-top:14px;">
@@ -1300,6 +1609,6 @@
 
     <!-- SCRIPT INCLUDES -->
     <script src="js/language-switch.js"></script>
-    <script src="js/script.js"></script>
+    <script src="js/script.js?v=20261209-1"></script>
 </body>
 </html>
