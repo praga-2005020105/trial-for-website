@@ -444,16 +444,9 @@ export async function handleApiRequest(req, res) {
       }
       const finalTotal = verifiedTotal;
 
-      if (payment === "paypal") {
-        return sendJson(res, 503, {
-          success: false,
-          stayOnPage: true,
-          error: "PayPal online checkout is not yet activated. Please choose Credit / Debit Card or Direct Workshop Order (WhatsApp)."
-        });
-      }
-
       const orderNum = order.orderNumber || "ORD-" + Date.now().toString(36).toUpperCase();
 
+      // PayPal Test Mode falls straight through to orderDatabase recording when active; no Stripe charge attempted
       // Real Stripe PaymentIntent Processing (if STRIPE_SECRET_KEY is defined in environment)
       if (stripeKey && payment === "card") {
         if (!paymentMethodId && !stripeToken) {

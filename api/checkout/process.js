@@ -203,12 +203,15 @@ export default async function handler(req, res) {
       });
     }
 
-    // 5. Block unimplemented PayPal gateway cleanly
+    // 5. PayPal simulated test mode (until live PayPal gateway credentials are connected)
     if (payment === "paypal") {
-      return res.status(503).json({
-        success: false,
-        stayOnPage: true,
-        error: "PayPal online checkout is not yet activated. Please choose Credit / Debit Card or Direct Workshop Order (WhatsApp)."
+      return res.status(200).json({
+        success: true,
+        orderNumber,
+        verifiedTotal: finalAmount,
+        testMode: true,
+        status: "Pending BAT",
+        message: "PayPal test order authorized cleanly."
       });
     }
 

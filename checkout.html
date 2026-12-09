@@ -184,13 +184,13 @@
                             </div>
                         </label>
 
-                        <!-- OPTION 2: PAYPAL (Temporarily disabled until PayPal gateway is connected) -->
-                        <label class="payment-option" id="paypalPaymentOption" style="display:block;border:1px solid #e5e7eb;background:#f9fafb;padding:16px;border-radius:6px;margin-bottom:12px;opacity:0.65;cursor:not-allowed;" title="Temporarily unavailable">
+                        <!-- OPTION 2: PAYPAL (Test / Demo Mode enabled until live PayPal gateway is connected) -->
+                        <label class="payment-option" id="paypalPaymentOption" style="display:block;border:1px solid #ddd;padding:16px;border-radius:6px;margin-bottom:12px;cursor:pointer;">
                             <div style="display:flex;justify-content:space-between;align-items:center;">
                                 <div style="display:flex;align-items:center;gap:10px;">
-                                    <input type="radio" name="payment" value="paypal" disabled>
+                                    <input type="radio" name="payment" value="paypal">
                                     <strong>PayPal & 4X Free</strong>
-                                    <span style="font-size:10px;font-weight:700;background:#e5e7eb;color:#374151;padding:2px 7px;border-radius:10px;text-transform:uppercase;">Soon</span>
+                                    <span style="font-size:10px;font-weight:700;background:#e0f2fe;color:#0369a1;padding:2px 7px;border-radius:10px;text-transform:uppercase;">Test Mode</span>
                                 </div>
                                 <span style="font-weight:700;color:#003087;">PayPal</span>
                             </div>
@@ -665,6 +665,9 @@
                 if (val === "whatsapp") {
                     placeOrderBtn.textContent = "Send Order Directly via WhatsApp";
                     placeOrderBtn.style.background = "#25d366";
+                } else if (val === "paypal") {
+                    placeOrderBtn.textContent = "Confirm PayPal Test Order";
+                    placeOrderBtn.style.background = "#003087";
                 } else {
                     placeOrderBtn.textContent = "Confirm & Place Order";
                     placeOrderBtn.style.background = "#111111";
@@ -827,7 +830,9 @@
                 if (!res.ok || result.success === false) {
                     if (result.stayOnPage) {
                         placeOrderBtn.disabled = false;
-                        placeOrderBtn.textContent = paymentMethod === "whatsapp" ? "Send Order Directly via WhatsApp" : "Confirm & Place Order";
+                        placeOrderBtn.textContent = paymentMethod === "whatsapp"
+                            ? "Send Order Directly via WhatsApp"
+                            : (paymentMethod === "paypal" ? "Confirm PayPal Test Order" : "Confirm & Place Order");
                         errorMsg.textContent = result.error || "Unable to process checkout. Please try another option.";
                         errorMsg.style.display = "block";
                         errorMsg.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -889,8 +894,8 @@
                 }
 
             } catch (err) {
-                // Only WhatsApp workshop orders may safely use static offline fallback; never auto-approve failed online card requests
-                if (paymentMethod !== "whatsapp") {
+                // Only WhatsApp workshop orders & PayPal Test Mode may fall back when API is unreachable; never auto-approve failed online card requests
+                if (paymentMethod !== "whatsapp" && paymentMethod !== "paypal") {
                     placeOrderBtn.disabled = false;
                     placeOrderBtn.textContent = "Confirm & Place Order";
                     errorMsg.textContent = "Connection error while securing card payment. No charge was made — please retry or choose Direct Workshop Order (WhatsApp).";
@@ -923,16 +928,18 @@
                 // Send direct customer transactional email receipt (customer.email)
                 await sendCustomerReceiptNotification(orderData);
 
-                let msg = `Bonjour MY STICKERZ ENSEIGNE,\n\nJe confirme ma commande *#${fallbackOrderNumber}* :\n`;
-                cart.forEach((it, idx) => {
-                    msg += `\n${idx + 1}. *${it.name}* (x${it.quantity}) - ${(it.price * it.quantity).toFixed(2)} € HT`;
-                    const specs = getItemSpecificationLines(it, false);
-                    if (specs) msg += `\n${specs}`;
-                });
-                msg += `\n\n*Total TTC:* ${total.toFixed(2)} €`;
-                msg += `\n*Client:* ${customer.firstName} ${customer.lastName} (${customer.phone})`;
+                if (paymentMethod === "whatsapp") {
+                    let msg = `Bonjour MY STICKERZ ENSEIGNE,\n\nJe confirme ma commande *#${fallbackOrderNumber}* :\n`;
+                    cart.forEach((it, idx) => {
+                        msg += `\n${idx + 1}. *${it.name}* (x${it.quantity}) - ${(it.price * it.quantity).toFixed(2)} € HT`;
+                        const specs = getItemSpecificationLines(it, false);
+                        if (specs) msg += `\n${specs}`;
+                    });
+                    msg += `\n\n*Total TTC:* ${total.toFixed(2)} €`;
+                    msg += `\n*Client:* ${customer.firstName} ${customer.lastName} (${customer.phone})`;
 
-                window.open(`https://wa.me/33698710050?text=${encodeURIComponent(msg)}`, "_blank");
+                    window.open(`https://wa.me/33698710050?text=${encodeURIComponent(msg)}`, "_blank");
+                }
                 window.location.href = "success.html";
             }
         });
