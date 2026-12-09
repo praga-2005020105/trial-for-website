@@ -53,7 +53,16 @@ html {
 body {
   font-family: var(--font-base);
   color: var(--text-color);
-  background: #fdfdfc;
+  background-color: #f6f5f1;
+  background-image:
+    radial-gradient(circle at 10% 14%, rgba(255, 15, 57, 0.055) 0%, transparent 40%),
+    radial-gradient(circle at 88% 82%, rgba(15, 23, 42, 0.05) 0%, transparent 45%),
+    linear-gradient(to right, rgba(21, 21, 21, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(21, 21, 21, 0.035) 1px, transparent 1px),
+    linear-gradient(to right, rgba(21, 21, 21, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(21, 21, 21, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px, 128px 128px, 128px 128px;
+  background-attachment: fixed, fixed, scroll, scroll, scroll, scroll;
   line-height: 1.5;
   width: 100%;
   overflow-x: clip;
