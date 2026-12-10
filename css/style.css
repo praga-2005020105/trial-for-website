@@ -62,7 +62,7 @@ body {
     linear-gradient(to right, rgba(21, 21, 21, 0.055) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(21, 21, 21, 0.055) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px, 128px 128px, 128px 128px;
-  background-attachment: fixed, fixed, scroll, scroll, scroll, scroll;
+  background-attachment: scroll;
   line-height: 1.5;
   width: 100%;
   overflow-x: clip;
@@ -117,9 +117,8 @@ p {
 /* Animations */
 .reveal {
   opacity: 0;
-  transform: translateY(30px);
-  transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1), transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: opacity, transform;
+  transform: translateY(16px);
+  transition: opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1), transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .reveal.active {
@@ -313,13 +312,12 @@ p {
 
 /* Navbar */
 .navbar {
-  background: rgba(253, 253, 252, 0.95);
-  backdrop-filter: blur(12px);
+  background: rgba(253, 253, 252, 0.98);
   border-bottom: 1px solid rgba(233, 233, 231, 0.85);
   position: sticky;
   top: 0;
   z-index: 1000;
-  transition: all 0.3s;
+  transition: box-shadow 0.2s ease;
 }
 
 .navbar.scrolled {

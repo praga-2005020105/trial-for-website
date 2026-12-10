@@ -50,9 +50,15 @@ function initMainApp() {
 
     const navbar = document.querySelector(".navbar");
     if (navbar) {
+        let isNavbarScrolled = window.scrollY > 30;
+        navbar.classList.toggle("scrolled", isNavbarScrolled);
         window.addEventListener("scroll", function () {
-            navbar.classList.toggle("scrolled", window.scrollY > 30);
-        });
+            const nextScrolled = window.scrollY > 30;
+            if (nextScrolled !== isNavbarScrolled) {
+                isNavbarScrolled = nextScrolled;
+                navbar.classList.toggle("scrolled", isNavbarScrolled);
+            }
+        }, { passive: true });
     }
 
     /* =========================================================
