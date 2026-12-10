@@ -916,6 +916,27 @@ function initMainApp() {
                 }
             });
         });
+
+        // Close open mobile drawer automatically when resizing back to desktop
+        window.addEventListener("resize", function () {
+            if (window.innerWidth > 1024) {
+                document.querySelectorAll(".mobile-menu.show").forEach(function (menu) {
+                    menu.classList.remove("show");
+                    const header = menu.closest(".navbar");
+                    if (header) {
+                        const button = header.querySelector(".mobile-menu-btn");
+                        if (button) {
+                            button.setAttribute("aria-expanded", "false");
+                            const icon = button.querySelector("i");
+                            if (icon) {
+                                icon.classList.remove("fa-xmark");
+                                icon.classList.add("fa-bars");
+                            }
+                        }
+                    }
+                });
+            }
+        });
     }
 
     setupMobileMenu();
@@ -1431,14 +1452,38 @@ function initMainApp() {
             if (!cards.length) return;
             const term = stripAccents(query);
 
+            const frKeywords = {
+                "neon-signs": "neon lumineux led eclairage enseigne",
+                "business-signs": "enseigne plate panneau facade commerce",
+                "aluminium-facades": "facade aluminium dibond acp bardage",
+                "pvc-cut-letters": "lettres decoupees pvc forex relief",
+                "lettres-3d-lumineuses": "lettres 3d lumineuses boitier led enseigne",
+                "lettres-3d-retro-halo": "lettres retro eclairees halo inox",
+                "lettres-3d-lateral": "lettres relief eclairage lateral tranche",
+                "lettres-3d-plateau-acp": "plateau ajoure acp caisson dibond",
+                "caisson-lumineux": "caisson lumineux plexi enseigne double face",
+                "enseigne-drapeau": "enseigne drapeau potence double face",
+                "vehicle-wrapping": "covering total semi vehicule utilitaire flocage",
+                "vehicle-lettering-graphics": "lettrage flocage camionnette utilitaire",
+                "3d-raised-letters": "lettres relief 3d facade magasin",
+                "acrylic-signs-displays": "plaque plexiglas acrylique cabinet medical pro",
+                "retractable-awnings": "store banne coffre terrasse toile",
+                "suspended-ceilings": "faux plafond dalles acoustique led",
+                "adhesive-stickers": "stickers autocollant etiquette vinyle decoupe",
+                "wall-stickers": "sticker mural decoration vitrine"
+            };
+
             cards.forEach(card => {
                 if (!term) {
                     card.style.display = "";
                     return;
                 }
+                const id = (card.getAttribute("data-id") || "").toLowerCase();
                 const name = stripAccents(card.getAttribute("data-name") || "");
                 const cat = stripAccents(card.getAttribute("data-category") || "");
-                const visible = name.includes(term) || cat.includes(term);
+                const text = stripAccents(card.textContent || "");
+                const extra = frKeywords[id] || "";
+                const visible = name.includes(term) || cat.includes(term) || text.includes(term) || id.includes(term) || extra.includes(term);
                 card.style.display = visible ? "" : "none";
             });
         }

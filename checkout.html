@@ -678,6 +678,7 @@
         // Checkout Submission
         form.addEventListener("submit", async function (e) {
             e.preventDefault();
+            if (placeOrderBtn.disabled) return;
             errorMsg.style.display = "none";
 
             // 1. Mandatory Customer Sign-in Verification Gate
