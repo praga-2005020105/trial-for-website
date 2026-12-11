@@ -552,6 +552,9 @@
             if (opt.ceilingSystem) specs.push(`<strong>Ceiling:</strong> ${escapeHtml(opt.ceilingSystem)}${opt.ceilingPerimeterLed ? ' (+Perimeter LED)' : ''}`);
             if (opt.makeModel) specs.push(`<strong>${isEn ? 'Vehicle:' : 'Véhicule:'}</strong> ${escapeHtml([opt.makeModel, opt.year ? String(opt.year) : '', opt.coverage, opt.vinylGrade, opt.squeegeeKit ? 'Squeegee Kit' : ''].filter(Boolean).join(' · '))}`);
             if (opt.stickerShape || opt.stickerFormat || opt.rollDirection) specs.push(`<strong>Stickers:</strong> ${escapeHtml([opt.stickerShape, opt.stickerFormat, opt.rollDirection, opt.prepress ? 'Prepress BAT' : ''].filter(Boolean).join(' · '))}`);
+            if (opt.installation || opt.electricalAddon || opt.surveyAddon || opt.frameAddon || opt.diffuserAddon) {
+                specs.push(`<strong>Services:</strong> ${escapeHtml([opt.installation, opt.electricalAddon ? 'Electrical' : '', opt.surveyAddon ? 'Site Survey' : '', opt.frameAddon ? 'Alu Frame' : '', opt.diffuserAddon ? 'PMMA Diffuser' : ''].filter(Boolean).join(' · '))}`);
+            }
             const fileVal = i.fileName || opt.fileName;
             if (fileVal) specs.push(`<span style="color:#2563eb;font-weight:700;">${isEn ? 'File:' : 'Fichier:'} ${escapeHtml(fileVal)}</span>`);
             const notesVal = i.designNotes || opt.designNotes;

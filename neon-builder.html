@@ -13,7 +13,7 @@
     <meta property="og:title" content="Custom LED Neon Sign Builder — MY STICKERZ ENSEIGNE" />
     <meta property="og:description" content="Design custom neon signs with live Day/Night simulation and instant workshop pricing." />
 
-    <link rel="stylesheet" href="css/style.css?v=20261209-2">
+    <link rel="stylesheet" href="css/style.css?v=20261211-2">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
     
     <!-- Google Fonts for Neon Typographies -->
@@ -615,6 +615,33 @@
                         </div>
                     </div>
 
+                    <!-- STEP 7: OPTIONS & INSTALLATION SERVICES -->
+                    <div class="neon-step-section" id="neonServicesSection" style="margin-bottom:22px;padding-top:18px;border-top:1px solid #ecece8;">
+                        <div class="neon-step-header">
+                            <span class="neon-step-title">
+                                <span class="neon-step-number">7</span> <span data-i18n="servicesCardTitle">Options &amp; Services d'Installation (Barème 2026)</span>
+                            </span>
+                        </div>
+                        <div style="margin-bottom:14px;">
+                            <label for="neonInstallSelect" style="font-size:12px;font-weight:700;display:block;margin-bottom:6px;color:#444;" data-i18n="serviceInstallLabel">Pose &amp; Déploiement sur site</label>
+                            <select id="neonInstallSelect">
+                                <option value="none" data-extra="0" selected data-i18n="serviceInstallNone">Fourniture seule (Sans pose) (+0 €)</option>
+                                <option value="ground" data-extra="350" data-i18n="serviceInstallGround">Pose standard au rez-de-chaussée (RDC) (+350 €)</option>
+                                <option value="nacelle" data-extra="750" data-i18n="serviceInstallNacelle">Pose avec accès difficile / nacelle (+750 €)</option>
+                            </select>
+                        </div>
+                        <div class="service-checkbox-list">
+                            <label class="service-checkbox-row">
+                                <input type="checkbox" id="neonElectricalCheck">
+                                <span data-i18n="serviceElectricalLabel">Raccordement électrique &amp; minuterie (+180 €)</span>
+                            </label>
+                            <label class="service-checkbox-row">
+                                <input type="checkbox" id="neonSurveyCheck">
+                                <span data-i18n="serviceSurveyLabel">Relevé sur site &amp; étude technique (+120 €)</span>
+                            </label>
+                        </div>
+                    </div>
+
                     <!-- QUANTITY -->
                     <div style="margin-top:20px;display:flex;align-items:center;justify-content:space-between;">
                         <span style="font-size:13px;font-weight:700;">Quantity:</span>
@@ -716,7 +743,7 @@
 
     <!-- SHARED GLOBAL CONTROLLERS -->
     <script src="js/language-switch.js"></script>
-    <script src="js/script.js?v=20261209-1"></script>
+    <script src="js/script.js?v=20261211-2"></script>
 
     <!-- DEDICATED VANILLA JS NEON BUILDER CONTROLLER -->
     <script>
@@ -757,6 +784,11 @@
             cableKey: "clear-2m",
             cableLabel: "Transparent Cable (2m)",
             cableExtra: 0,
+            installType: "none",
+            installLabel: "",
+            installExtra: 0,
+            electricalAddon: false,
+            surveyAddon: false,
             fileName: "",
             quantity: 1,
             isLightsOn: true,
@@ -824,7 +856,8 @@
             const basePrice = 350; // Base starting baseline (350 € HT)
             const charCharge = dims.chars * state.charRate;
             const lineCharge = dims.lines > 1 ? (dims.lines - 1) * 25 : 0;
-            const addOns = state.acrylicCutExtra + state.acrylicFinishExtra + state.outdoorExtra + state.dimmerExtra + state.mountExtra + (state.cableExtra || 0);
+            const servicesExtra = (state.installExtra || 0) + (state.electricalAddon ? 180 : 0) + (state.surveyAddon ? 120 : 0);
+            const addOns = state.acrylicCutExtra + state.acrylicFinishExtra + state.outdoorExtra + state.dimmerExtra + state.mountExtra + (state.cableExtra || 0) + servicesExtra;
 
             const unitPrice = Math.round((basePrice + charCharge + lineCharge + addOns) * 100) / 100;
             return {
@@ -1147,6 +1180,32 @@
             updateSimulator();
         });
 
+        // Installation & Services listeners
+        const neonInstallSelect = document.getElementById("neonInstallSelect");
+        if (neonInstallSelect) {
+            neonInstallSelect.addEventListener("change", function () {
+                state.installType = this.value;
+                const opt = this.options[this.selectedIndex];
+                state.installExtra = parseFloat(opt ? opt.getAttribute("data-extra") : 0) || 0;
+                state.installLabel = (this.value !== "none" && opt) ? opt.textContent.trim() : "";
+                updateSimulator();
+            });
+        }
+        const neonElectricalCheck = document.getElementById("neonElectricalCheck");
+        if (neonElectricalCheck) {
+            neonElectricalCheck.addEventListener("change", function () {
+                state.electricalAddon = this.checked;
+                updateSimulator();
+            });
+        }
+        const neonSurveyCheck = document.getElementById("neonSurveyCheck");
+        if (neonSurveyCheck) {
+            neonSurveyCheck.addEventListener("change", function () {
+                state.surveyAddon = this.checked;
+                updateSimulator();
+            });
+        }
+
         // Build cart product object according to specification
         function buildCartObject() {
             const dims = calculateDimensions();
@@ -1180,6 +1239,9 @@
                     isCustomSize: isCustom,
                     plugType: state.plugLabel,
                     cableStyle: state.cableLabel,
+                    installation: state.installLabel || "",
+                    electricalAddon: Boolean(state.electricalAddon),
+                    surveyAddon: Boolean(state.surveyAddon),
                     fileName: state.fileName || ""
                 },
                 image: "images/neon-signs.jpg"

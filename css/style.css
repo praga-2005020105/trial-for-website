@@ -2180,6 +2180,19 @@ p {
   gap: 20px;
 }
 
+.configurator-column > *,
+.config-card {
+  flex-shrink: 0 !important;
+}
+
+.config-engine-panel > .config-card {
+  margin-bottom: 20px;
+}
+
+.config-engine-panel > .config-card:last-child {
+  margin-bottom: 0;
+}
+
 @media (min-width: 992px) {
   .product-customizer-grid {
     display: grid !important;
@@ -2336,6 +2349,8 @@ p {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .config-step-num {
@@ -2352,18 +2367,63 @@ p {
 .config-card input[type="text"],
 .config-card input[type="number"],
 .config-card select,
-.config-card textarea {
+.config-card textarea,
+.neon-step-section select {
   width: 100%;
-  background: #ffffff;
+  background-color: #ffffff;
   border: 1px solid #d1d5db;
   color: #111827;
   font-family: var(--font-body);
   font-size: 13px;
   padding: 10px 14px;
-  border-radius: var(--radius-btn);
+  border-radius: var(--radius-btn, 6px);
   outline: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
   box-sizing: border-box;
+}
+
+.config-card select,
+.neon-step-section select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 36px;
+  line-height: 1.4;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23374151' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 14px;
+}
+
+#universalServicesCard {
+  margin-top: 0 !important;
+}
+
+.service-checkbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.service-checkbox-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px;
+  margin-bottom: 0 !important;
+  cursor: pointer;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  line-height: 1.4;
+  color: #1f2937;
+}
+
+.service-checkbox-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent-crimson);
+  cursor: pointer;
 }
 
 .config-card input:focus,

@@ -1737,6 +1737,26 @@ function initMainApp() {
         return fee;
     }
 
+    function getUniversalServicesOptions() {
+        const opts = {};
+        const installSelect = document.getElementById("serviceInstallationSelect");
+        if (installSelect && installSelect.value !== "none") {
+            const selectedOpt = installSelect.options[installSelect.selectedIndex];
+            opts.installation = selectedOpt ? selectedOpt.textContent.trim() : installSelect.value;
+        }
+        const elecCheck = document.getElementById("serviceElectricalCheck");
+        if (elecCheck && elecCheck.checked) opts.electricalAddon = true;
+        const surveyCheck = document.getElementById("serviceSurveyCheck");
+        if (surveyCheck && surveyCheck.checked) opts.surveyAddon = true;
+        const frameRow = document.getElementById("serviceFrameRow");
+        const frameCheck = document.getElementById("serviceFrameCheck");
+        if (frameCheck && frameCheck.checked && (!frameRow || frameRow.style.display !== "none")) opts.frameAddon = true;
+        const diffuserRow = document.getElementById("serviceDiffuserRow");
+        const diffuserCheck = document.getElementById("serviceDiffuserCheck");
+        if (diffuserCheck && diffuserCheck.checked && (!diffuserRow || diffuserRow.style.display !== "none")) opts.diffuserAddon = true;
+        return opts;
+    }
+
     let activeCustomizerEngine = "relief";
     let selectedProduct = null;
     let customizerCalculatedUnitPrice = 149;
@@ -3654,11 +3674,12 @@ function initMainApp() {
             const areaCm2 = stickerState.widthCm * stickerState.heightCm;
             const surfaceRate = areaCm2 * 0.02;
             const prepressFee = stickerState.prepress ? 10 : 0;
+            const universalAddons = getUniversalServicesFee(stickerState.widthCm, stickerState.heightCm);
             const isRolls = stickerState.format.startsWith("Industrial Rolls");
             const calculatedUnit = Math.max(
                 8,
                 Math.round(
-                    (baseRate + surfaceRate + stickerState.cutPrice + stickerState.sheenPrice + (stickerState.formatPrice || 0) + (stickerState.substratePrice || 0) + prepressFee) * discountFactor
+                    (baseRate + surfaceRate + stickerState.cutPrice + stickerState.sheenPrice + (stickerState.formatPrice || 0) + (stickerState.substratePrice || 0) + prepressFee) * discountFactor + universalAddons
                 )
             );
 
@@ -4005,7 +4026,12 @@ function initMainApp() {
         productAddToCart.addEventListener("click", function (e) {
             e.preventDefault();
             if (customizerItemPayload) {
-                addToCart(customizerItemPayload);
+                const serviceOpts = getUniversalServicesOptions();
+                const mergedPayload = {
+                    ...customizerItemPayload,
+                    options: { ...(customizerItemPayload.options || {}), ...serviceOpts }
+                };
+                addToCart(mergedPayload);
             }
         });
     }
@@ -4015,7 +4041,12 @@ function initMainApp() {
         buyNow.addEventListener("click", function (e) {
             e.preventDefault();
             if (customizerItemPayload) {
-                addToCart(customizerItemPayload);
+                const serviceOpts = getUniversalServicesOptions();
+                const mergedPayload = {
+                    ...customizerItemPayload,
+                    options: { ...(customizerItemPayload.options || {}), ...serviceOpts }
+                };
+                addToCart(mergedPayload);
                 window.location.href = "checkout.html";
             }
         });
@@ -4265,6 +4296,9 @@ function initMainApp() {
             if (opt.ceilingSystem) details += `<p><strong>${isFr ? "Plafond" : "Ceiling"}:</strong> ${escapeHtml(opt.ceilingSystem)}${opt.ceilingPerimeterLed ? " · Gorge LED Périphérique" : ""}</p>`;
             if (opt.makeModel || opt.vinylGrade) details += `<p><strong>${isFr ? "Véhicule" : "Vehicle Spec"}:</strong> ${escapeHtml([opt.makeModel, opt.year ? String(opt.year) : "", opt.coverage, opt.vinylGrade, opt.squeegeeKit ? (isFr ? "Kit Raclette Feutrine" : "DIY Squeegee Kit") : ""].filter(Boolean).join(" · "))}</p>`;
             if (opt.stickerShape || opt.stickerFormat || opt.rollDirection) details += `<p><strong>${isFr ? "Stickers" : "Sticker Spec"}:</strong> ${escapeHtml([opt.stickerShape, opt.stickerFormat, opt.rollDirection, opt.stickerSubstrate, opt.prepress ? "Prepress BAT" : ""].filter(Boolean).join(" · "))}</p>`;
+            if (opt.installation || opt.electricalAddon || opt.surveyAddon || opt.frameAddon || opt.diffuserAddon) {
+                details += `<p><strong>${isFr ? "Services Atelier" : "Services"}:</strong> ${escapeHtml([opt.installation, opt.electricalAddon ? (isFr ? "Raccordement électrique" : "Electrical Connection") : "", opt.surveyAddon ? (isFr ? "Relevé sur site" : "Site Survey") : "", opt.frameAddon ? (isFr ? "Cadre alu" : "Alu Frame") : "", opt.diffuserAddon ? (isFr ? "Face PMMA" : "PMMA Diffuser") : ""].filter(Boolean).join(" · "))}</p>`;
+            }
             if (item.customText) details += `<p><strong>${isFr ? "Texte" : "Text"}:</strong> ${escapeHtml(item.customText)}</p>`;
             if (item.fileName) details += `<p><strong>${isFr ? "Fichier Maquette / BAT" : "Design File"}:</strong> <span style="color:#2563eb;font-weight:600;">${escapeHtml(item.fileName)}</span></p>`;
             if (item.designNotes) details += `<p><strong>${isFr ? "Instructions Atelier" : "Workshop Notes"}:</strong> ${escapeHtml(item.designNotes)}</p>`;

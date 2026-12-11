@@ -18,7 +18,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Anton&family=Audiowide&family=Barlow+Condensed:wght@600;700;800&family=Bebas+Neue&family=Bungee&family=Caveat:wght@600;700&family=Cinzel:wght@600;700;800&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Dancing+Script:wght@600;700&family=Great+Vibes&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&family=Libre+Franklin:wght@600;700;800;900&family=Limelight&family=Monoton&family=Montserrat:wght@500;600;700;800&family=Orbitron:wght@600;700;800;900&family=Oswald:wght@500;600;700&family=Outfit:wght@500;600;700;800&family=Pacifico&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Poppins:wght@500;600;700;800&family=Prata&family=Raleway:wght@600;700;800&family=Righteous&family=Sacramento&family=Satisfy&family=Shrikhand&family=Syncopate:wght@700&family=Teko:wght@600;700&family=Yellowtail&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
-    <link rel="stylesheet" href="css/style.css?v=20261209-2">
+    <link rel="stylesheet" href="css/style.css?v=20261211-2">
 </head>
 <body>
 
@@ -1453,13 +1453,13 @@
             <!-- =====================================================
                  UNIVERSAL SERVICE & INSTALLATION ADD-ONS (2026 COMMERCIAL SCHEDULE)
             ====================================================== -->
-            <div class="config-card" id="universalServicesCard" style="margin-top:16px;">
+            <div class="config-card" id="universalServicesCard">
                 <div class="config-card-title">
                     <span data-i18n="servicesCardTitle">Options &amp; Services d'Installation (Barème 2026)</span>
                     <span class="config-step-num">Services</span>
                 </div>
                 
-                <div style="margin-bottom:12px;">
+                <div style="margin-bottom:14px;">
                     <label for="serviceInstallationSelect" data-i18n="serviceInstallLabel">Pose &amp; Déploiement sur site</label>
                     <select id="serviceInstallationSelect">
                         <option value="none" selected data-i18n="serviceInstallNone">Fourniture seule (Sans pose) (+0 €)</option>
@@ -1468,21 +1468,21 @@
                     </select>
                 </div>
 
-                <div style="display:flex;flex-direction:column;gap:10px;">
-                    <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13px;">
-                        <input type="checkbox" id="serviceElectricalCheck" style="width:18px;height:18px;accent-color:var(--accent-crimson);">
+                <div class="service-checkbox-list">
+                    <label class="service-checkbox-row">
+                        <input type="checkbox" id="serviceElectricalCheck">
                         <span data-i18n="serviceElectricalLabel">Raccordement électrique &amp; minuterie (+180 €)</span>
                     </label>
-                    <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13px;">
-                        <input type="checkbox" id="serviceSurveyCheck" style="width:18px;height:18px;accent-color:var(--accent-crimson);">
+                    <label class="service-checkbox-row">
+                        <input type="checkbox" id="serviceSurveyCheck">
                         <span data-i18n="serviceSurveyLabel">Relevé sur site &amp; étude technique (+120 €)</span>
                     </label>
-                    <label id="serviceFrameRow" style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13px;">
-                        <input type="checkbox" id="serviceFrameCheck" style="width:18px;height:18px;accent-color:var(--accent-crimson);">
+                    <label id="serviceFrameRow" class="service-checkbox-row">
+                        <input type="checkbox" id="serviceFrameCheck">
                         <span data-i18n="serviceFrameLabel">Bordure / cadre aluminium plié (+80 € / ml)</span>
                     </label>
-                    <label id="serviceDiffuserRow" style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13px;">
-                        <input type="checkbox" id="serviceDiffuserCheck" style="width:18px;height:18px;accent-color:var(--accent-crimson);">
+                    <label id="serviceDiffuserRow" class="service-checkbox-row">
+                        <input type="checkbox" id="serviceDiffuserCheck">
                         <span data-i18n="serviceDiffuserLabel">Face diffusante Plexiglas / PMMA (+50 € / m²)</span>
                     </label>
                 </div>
@@ -1609,6 +1609,6 @@
 
     <!-- SCRIPT INCLUDES -->
     <script src="js/language-switch.js"></script>
-    <script src="js/script.js?v=20261209-1"></script>
+    <script src="js/script.js?v=20261211-2"></script>
 </body>
 </html>

@@ -13,7 +13,7 @@
     <meta property="og:type" content="website">
     <meta name="twitter:card" content="summary_large_image">
 
-    <link rel="stylesheet" href="css/style.css?v=20261209-2">
+    <link rel="stylesheet" href="css/style.css?v=20261211-2">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -296,7 +296,7 @@
 
     <script src="js/language-switch.js"></script>
     <script src="js/db.js"></script>
-    <script src="js/script.js?v=20261209-1"></script>
+    <script src="js/script.js?v=20261211-2"></script>
     <script>
     document.addEventListener("DOMContentLoaded", function () {
         const form = document.getElementById("checkoutForm");
@@ -438,6 +438,16 @@
             if (opt.stickerFormat) lines.push({ label: "Conditionnement / Format", value: opt.stickerFormat });
             if (opt.rollDirection) lines.push({ label: "Sens Rouleau / Roll Winding", value: opt.rollDirection });
             if (opt.prepress) lines.push({ label: "BAT Studio / Prepress", value: "Relecture & Vectorisation incluse" });
+
+            // 12C. Universal Installation & Workshop Services
+            if (opt.installation) lines.push({ label: "Pose / Installation", value: opt.installation });
+            const extraServices = [
+                opt.electricalAddon ? "Raccordement électrique (+€180)" : "",
+                opt.surveyAddon ? "Relevé sur site (+€120)" : "",
+                opt.frameAddon ? "Cadre alu plié (+€80/ml)" : "",
+                opt.diffuserAddon ? "Face PMMA (+€50/m²)" : ""
+            ].filter(Boolean);
+            if (extraServices.length) lines.push({ label: "Services Atelier", value: extraServices.join(" · ") });
 
             // 13. File Upload / Artwork
             const fileVal = it.fileName || opt.fileName;
