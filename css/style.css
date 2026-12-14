@@ -6620,6 +6620,171 @@ html.theme-transitioning .cart-summary {
   color: #facc15;
 }
 
+/* Secondary Pages Dark Mode (Auth, Admin, Policy, Order Status, 404) */
+:root[data-theme="dark"] .policy-main div[style*="background:#fff"],
+:root[data-theme="dark"] .policy-main div[style*="background: #fff"],
+:root[data-theme="dark"] .policy-main div[style*="background:#ffffff"],
+:root[data-theme="dark"] .cookie-category-card,
+:root[data-theme="dark"] .success-page div[style*="background:#fff"],
+:root[data-theme="dark"] .success-page div[style*="background: #fff"],
+:root[data-theme="dark"] .success-page div[style*="background:#fafafa"],
+:root[data-theme="dark"] .success-page div[style*="background:#f8fafc"],
+:root[data-theme="dark"] #adminLoginSection,
+:root[data-theme="dark"] .auth-card,
+:root[data-theme="dark"] .error-card {
+  background: #151822 !important;
+  border-color: #272d3d !important;
+  color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .policy-main h1,
+:root[data-theme="dark"] .policy-main h2,
+:root[data-theme="dark"] .policy-main h3,
+:root[data-theme="dark"] .policy-main strong,
+:root[data-theme="dark"] .cookie-category-card h3,
+:root[data-theme="dark"] .success-page h1,
+:root[data-theme="dark"] .success-page h2,
+:root[data-theme="dark"] .success-page h3,
+:root[data-theme="dark"] .success-page strong,
+:root[data-theme="dark"] #adminLoginSection h1,
+:root[data-theme="dark"] .auth-card h1,
+:root[data-theme="dark"] #authMainTitle,
+:root[data-theme="dark"] .error-code,
+:root[data-theme="dark"] .error-card h1,
+:root[data-theme="dark"] .error-card h2 {
+  color: #f8fafc !important;
+}
+
+:root[data-theme="dark"] .policy-main p,
+:root[data-theme="dark"] .policy-main li,
+:root[data-theme="dark"] .cookie-category-card p,
+:root[data-theme="dark"] .success-page p,
+:root[data-theme="dark"] .success-page li,
+:root[data-theme="dark"] #adminLoginSection p,
+:root[data-theme="dark"] .auth-card p,
+:root[data-theme="dark"] .error-card p {
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] .policy-main i[style*="color:#111"],
+:root[data-theme="dark"] .policy-main i[style*="color: #111"],
+:root[data-theme="dark"] .policy-main i[style*="color:#0f172a"] {
+  color: #facc15 !important;
+}
+
+:root[data-theme="dark"] .policy-crosslinks a.btn:not(.btn-dark) {
+  background: #1a2030;
+  color: #f8fafc;
+  border-color: #334155 !important;
+}
+
+:root[data-theme="dark"] .auth-tabs {
+  border-bottom-color: #272d3d !important;
+}
+
+:root[data-theme="dark"] .auth-tab-btn {
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] .auth-tab-btn.active {
+  color: #f8fafc !important;
+  border-bottom-color: #facc15 !important;
+}
+
+:root[data-theme="dark"] .auth-card label,
+:root[data-theme="dark"] #adminLoginSection label,
+:root[data-theme="dark"] .auth-card .checkbox-row span,
+:root[data-theme="dark"] .auth-card label span {
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] .auth-card input:not([type="checkbox"]):not([type="radio"]),
+:root[data-theme="dark"] #adminLoginSection input {
+  background: #1a2030 !important;
+  color: #f8fafc !important;
+  border-color: #334155 !important;
+}
+
+:root[data-theme="dark"] .auth-card a {
+  color: #93c5fd !important;
+}
+
+:root[data-theme="dark"] .auth-breadcrumb,
+:root[data-theme="dark"] main > div[style*="background:#fff"],
+:root[data-theme="dark"] main > div[style*="background:#f9fafb"] {
+  background: #11141d !important;
+  border-color: #272d3d !important;
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] .error-hero {
+  background: transparent !important;
+}
+
+/* Remaining Policy, Success, Cookies Table & Mailto/Tel Links in Dark Mode */
+:root[data-theme="dark"] .policy-main a[href^="mailto:"],
+:root[data-theme="dark"] .policy-main a[href^="tel:"],
+:root[data-theme="dark"] .success-page a[href^="mailto:"],
+:root[data-theme="dark"] .success-page a[href^="tel:"] {
+  color: #93c5fd !important;
+}
+
+:root[data-theme="dark"] .policy-main div[style*="background:#f4f4f1"],
+:root[data-theme="dark"] .policy-main div[style*="background: #f4f4f1"],
+:root[data-theme="dark"] .policy-main div[style*="background:#fafaf8"],
+:root[data-theme="dark"] .policy-main div[style*="background:#f8fafc"] {
+  background: #1a2030 !important;
+  border-color: #334155 !important;
+  color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .policy-main div[style*="color:#111"],
+:root[data-theme="dark"] .policy-main span[style*="color:#111"],
+:root[data-theme="dark"] .policy-main h3[style*="color:#111"],
+:root[data-theme="dark"] .policy-main strong[style*="color:#111"],
+:root[data-theme="dark"] .success-page div[style*="color:#111"],
+:root[data-theme="dark"] .success-page span[style*="color:#111"] {
+  color: #f8fafc !important;
+}
+
+:root[data-theme="dark"] .policy-main i[style*="color:#"] {
+  color: #facc15 !important;
+}
+
+:root[data-theme="dark"] .policy-main table,
+:root[data-theme="dark"] .policy-main thead,
+:root[data-theme="dark"] .policy-main thead tr,
+:root[data-theme="dark"] .policy-main th,
+:root[data-theme="dark"] .policy-main td {
+  background: #151822 !important;
+  color: #f1f5f9 !important;
+  border-color: #272d3d !important;
+}
+
+:root[data-theme="dark"] .policy-main thead th {
+  background: #1e293b !important;
+  color: #f8fafc !important;
+}
+
+:root[data-theme="dark"] .success-page span[style*="background:#"] {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] .success-page span[style*="color:#555"],
+:root[data-theme="dark"] .success-page span[style*="color:#666"],
+:root[data-theme="dark"] .success-page div[style*="color:#555"],
+:root[data-theme="dark"] .success-page div[style*="color:#666"] {
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] div[style*="background:#fff"][style*="border-bottom"] {
+  background: #11141d !important;
+  border-bottom-color: #272d3d !important;
+  color: #cbd5e1 !important;
+}
+
 
 
 

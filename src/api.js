@@ -133,7 +133,7 @@ export async function handleApiRequest(req, res) {
   if (pathname === "/api/auth/logout" && method === "POST") {
     const token = getAuthToken(req);
     revokeSession(token);
-    res.setHeader("Set-Cookie", `mse_auth_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+    res.setHeader("Set-Cookie", `mse_admin_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
     return sendJson(res, 200, { success: true, message: "Logged out successfully" });
   }
 
