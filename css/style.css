@@ -6589,6 +6589,37 @@ html.theme-transitioning .cart-summary {
   }
 }
 
+/* Newsletter Dark Mode Contrast Fix */
+:root[data-theme="dark"] .newsletter {
+  background: #151822;
+  border-top: 1px solid #272d3d;
+  border-bottom: 1px solid #272d3d;
+}
+
+:root[data-theme="dark"] .newsletter .section-label {
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .newsletter h2 {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .newsletter-form {
+  border-bottom-color: #475569;
+}
+
+:root[data-theme="dark"] .newsletter-form input {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .newsletter-form input::placeholder {
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .newsletter-form button {
+  color: #facc15;
+}
+
 
 
 
