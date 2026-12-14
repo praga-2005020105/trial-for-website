@@ -88,9 +88,10 @@ function initMainApp() {
             if (btn) {
                 btn.setAttribute("aria-pressed", isDark ? "true" : "false");
                 btn.setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
-                btn.innerHTML = isDark
-                    ? '<i class="fa-solid fa-sun"></i> <span>Light</span>'
-                    : '<i class="fa-solid fa-moon"></i> <span>Dark</span>';
+                const labelEl = btn.querySelector(".theme-switch-label");
+                if (labelEl) {
+                    labelEl.textContent = isDark ? "Light" : "Dark";
+                }
             }
         }
 
@@ -101,6 +102,15 @@ function initMainApp() {
             toggleBtn.id = "themeToggleBtn";
             toggleBtn.className = "theme-toggle-btn";
             toggleBtn.setAttribute("aria-pressed", "false");
+            toggleBtn.innerHTML = `
+                <span class="theme-switch-track" aria-hidden="true">
+                    <span class="theme-switch-thumb">
+                        <i class="fa-solid fa-moon theme-icon-moon"></i>
+                        <i class="fa-solid fa-sun theme-icon-sun"></i>
+                    </span>
+                </span>
+                <span class="theme-switch-label">Dark</span>
+            `;
 
             const langSwitch = topBarInner.querySelector(".lang-switch");
             let controlsWrap = topBarInner.querySelector(".top-bar-controls");
@@ -127,13 +137,20 @@ function initMainApp() {
                 const prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
                 if (!prefersReduced && typeof document.startViewTransition === "function") {
                     const rect = toggleBtn.getBoundingClientRect();
-                    document.documentElement.style.setProperty("--vt-x", `${Math.round(rect.left + rect.width / 2)}px`);
-                    document.documentElement.style.setProperty("--vt-y", `${Math.round(rect.top + rect.height / 2)}px`);
+                    const x = Math.round(rect.left + rect.width / 2);
+                    const y = Math.round(rect.top + rect.height / 2);
+                    const endRadius = Math.ceil(Math.hypot(
+                        Math.max(x, window.innerWidth - x),
+                        Math.max(y, window.innerHeight - y)
+                    ));
+                    document.documentElement.style.setProperty("--vt-x", `${x}px`);
+                    document.documentElement.style.setProperty("--vt-y", `${y}px`);
+                    document.documentElement.style.setProperty("--vt-r", `${endRadius}px`);
                     document.startViewTransition(() => applyTheme(nextTheme));
                 } else {
                     if (!prefersReduced) {
                         document.documentElement.classList.add("theme-transitioning");
-                        setTimeout(() => document.documentElement.classList.remove("theme-transitioning"), 320);
+                        setTimeout(() => document.documentElement.classList.remove("theme-transitioning"), 340);
                     }
                     applyTheme(nextTheme);
                 }
