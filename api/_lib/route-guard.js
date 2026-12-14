@@ -16,13 +16,17 @@ export const PRODUCTION_ORIGIN =
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString("hex");
 
 function getSigningSecret() {
-  return (
+  const baseSecret =
     process.env.AUTH_SESSION_SECRET ||
     process.env.JWT_SECRET ||
     process.env.SESSION_SECRET ||
+    process.env.ADMIN_PASSWORD_HASH ||
     process.env.ADMIN_PASSWORD ||
-    EPHEMERAL_FALLBACK_SECRET
-  );
+    EPHEMERAL_FALLBACK_SECRET;
+  return crypto
+    .createHmac("sha256", "mse-admin-session-key-v2")
+    .update(String(baseSecret))
+    .digest();
 }
 
 /**
@@ -164,13 +168,14 @@ export function isAllowedRequestOrigin(req) {
     const parsed = new URL(origin);
     if (host && parsed.host === host) return true;
     const hostname = parsed.hostname.toLowerCase();
+    const vercelHost = (process.env.VERCEL_URL || "").trim().toLowerCase();
     if (
       ALLOWED_CORS_ORIGINS.has(origin) ||
       hostname === "localhost" ||
       hostname === "127.0.0.1" ||
       hostname === "mystickerzenseigne.com" ||
       hostname.endsWith(".mystickerzenseigne.com") ||
-      hostname.endsWith(".vercel.app")
+      (vercelHost && hostname === vercelHost)
     ) {
       return true;
     }

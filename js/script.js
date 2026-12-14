@@ -129,6 +129,7 @@ function initMainApp() {
                 controlsWrap.prepend(toggleBtn);
             }
 
+            let activeThemeTransition = null;
             toggleBtn.addEventListener("click", function () {
                 const currentlyDark = document.documentElement.getAttribute("data-theme") === "dark";
                 const nextTheme = currentlyDark ? "light" : "dark";
@@ -136,6 +137,9 @@ function initMainApp() {
 
                 const prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
                 if (!prefersReduced && typeof document.startViewTransition === "function") {
+                    if (activeThemeTransition && typeof activeThemeTransition.skipTransition === "function") {
+                        try { activeThemeTransition.skipTransition(); } catch (e) {}
+                    }
                     const rect = toggleBtn.getBoundingClientRect();
                     const x = Math.round(rect.left + rect.width / 2);
                     const y = Math.round(rect.top + rect.height / 2);
@@ -146,7 +150,10 @@ function initMainApp() {
                     document.documentElement.style.setProperty("--vt-x", `${x}px`);
                     document.documentElement.style.setProperty("--vt-y", `${y}px`);
                     document.documentElement.style.setProperty("--vt-r", `${endRadius}px`);
-                    document.startViewTransition(() => applyTheme(nextTheme));
+                    activeThemeTransition = document.startViewTransition(() => applyTheme(nextTheme));
+                    if (activeThemeTransition && activeThemeTransition.finished) {
+                        activeThemeTransition.finished.finally(() => { activeThemeTransition = null; });
+                    }
                 } else {
                     if (!prefersReduced) {
                         document.documentElement.classList.add("theme-transitioning");
@@ -4192,27 +4199,7 @@ function initMainApp() {
         });
     }
 
-    // Wishlist Toggle
-    if (productWishlist) {
-        productWishlist.addEventListener("click", function (e) {
-            e.preventDefault();
-            if (customizerItemPayload) {
-                const index = wishlist.findIndex(item => String(item.id) === String(customizerItemPayload.id));
-                const isFr = window.getCurrentLanguage && window.getCurrentLanguage() === "fr";
-                if (index !== -1) {
-                    wishlist.splice(index, 1);
-                    showToast(isFr ? "Retiré des favoris" : "Removed from wishlist", "♡");
-                    this.classList.remove("active");
-                } else {
-                    wishlist.push(customizerItemPayload);
-                    showToast(isFr ? "Ajouté aux favoris !" : "Added to wishlist!", "♡");
-                    this.classList.add("active");
-                }
-                saveWishlist();
-                updateAllWishlistButtons();
-            }
-        });
-    }
+    // Wishlist toggle is handled centrally in Section 10 via getWishlistButtons()
 
     // Sync mouse wheel scrolling from sticky visualizer column to scrollable configurator column on desktop
     const vizColEl = document.querySelector(".visualizer-column");

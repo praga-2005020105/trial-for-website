@@ -60,19 +60,9 @@ function verifyOrderPricing(items, clientTotal) {
     let price = Number(item?.price);
     if (!Number.isFinite(price) || price < 0) price = 0;
 
-    const isCustom = Boolean(
-      item?.customSize ||
-      item?.isCustom ||
-      item?.customizer ||
-      item?.customText ||
-      item?.text ||
-      (item?.options && Object.keys(item.options).length > 0)
-    );
-
-    if (item?.id && CATALOG_BASE_PRICES[item.id] && !isCustom) {
-      if (price < CATALOG_BASE_PRICES[item.id]) {
-        price = CATALOG_BASE_PRICES[item.id];
-      }
+    // Always enforce catalog baseline price floor (prevents custom-flag price-floor bypass)
+    if (item?.id && CATALOG_BASE_PRICES[item.id] && price < CATALOG_BASE_PRICES[item.id]) {
+      price = CATALOG_BASE_PRICES[item.id];
     }
 
     // Minimum product baseline: custom signage requires at least €10 workshop minimum
