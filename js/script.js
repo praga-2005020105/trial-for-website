@@ -123,7 +123,20 @@ function initMainApp() {
                 const currentlyDark = document.documentElement.getAttribute("data-theme") === "dark";
                 const nextTheme = currentlyDark ? "light" : "dark";
                 try { localStorage.setItem("mseTheme", nextTheme); } catch (e) {}
-                applyTheme(nextTheme);
+
+                const prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                if (!prefersReduced && typeof document.startViewTransition === "function") {
+                    const rect = toggleBtn.getBoundingClientRect();
+                    document.documentElement.style.setProperty("--vt-x", `${Math.round(rect.left + rect.width / 2)}px`);
+                    document.documentElement.style.setProperty("--vt-y", `${Math.round(rect.top + rect.height / 2)}px`);
+                    document.startViewTransition(() => applyTheme(nextTheme));
+                } else {
+                    if (!prefersReduced) {
+                        document.documentElement.classList.add("theme-transitioning");
+                        setTimeout(() => document.documentElement.classList.remove("theme-transitioning"), 320);
+                    }
+                    applyTheme(nextTheme);
+                }
             });
         }
 
@@ -1695,6 +1708,36 @@ function initMainApp() {
 
         saveCart();
         updateCartCount();
+
+        if (!window.matchMedia || !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            document.querySelectorAll("#cartCount, .cart-count").forEach(function (counter) {
+                counter.classList.remove("cart-badge-pop");
+                void counter.offsetWidth;
+                counter.classList.add("cart-badge-pop");
+            });
+            const anchor = document.activeElement && document.activeElement.tagName === "BUTTON"
+                ? document.activeElement
+                : document.querySelector(".cart-icon");
+            if (anchor && typeof anchor.getBoundingClientRect === "function") {
+                const rect = anchor.getBoundingClientRect();
+                const cx = rect.left + rect.width / 2;
+                const cy = rect.top + rect.height / 2;
+                const colors = ["#ff0f39", "#facc15", "#38bdf8", "#10b981"];
+                for (let i = 0; i < 8; i++) {
+                    const dot = document.createElement("span");
+                    dot.className = "mse-particle-dot";
+                    const angle = (Math.PI * 2 * i) / 8;
+                    const dist = 22 + (i % 2) * 10;
+                    dot.style.left = `${cx}px`;
+                    dot.style.top = `${cy}px`;
+                    dot.style.backgroundColor = colors[i % colors.length];
+                    dot.style.setProperty("--dx", `${Math.round(Math.cos(angle) * dist)}px`);
+                    dot.style.setProperty("--dy", `${Math.round(Math.sin(angle) * dist)}px`);
+                    document.body.appendChild(dot);
+                    setTimeout(() => dot.remove(), 600);
+                }
+            }
+        }
 
         const isFr = window.getCurrentLanguage && window.getCurrentLanguage() === "fr";
         showToast(isFr ? `${product.name} ajouté au panier !` : `${product.name} added to cart!`, "✓");
@@ -5187,6 +5230,79 @@ function initMainApp() {
         }, 3500);
     }
 
+    function initMicroInteractions() {
+        const isFr = window.getCurrentLanguage && window.getCurrentLanguage() === "fr";
+
+        // 1. Connected 3-step checkout progress indicator (Cart -> Checkout -> Confirmed)
+        const cartHeading = document.querySelector(".cart-heading");
+        const checkoutHeading = document.querySelector(".checkout-heading");
+        const successCard = document.querySelector(".success-card, .payment-success-card");
+        const stepperHost = cartHeading || checkoutHeading || successCard;
+        if (stepperHost && !document.querySelector(".mse-progress-stepper")) {
+            const activeStep = successCard ? 3 : (checkoutHeading ? 2 : 1);
+            const fillPct = activeStep === 3 ? "100%" : (activeStep === 2 ? "50%" : "0%");
+            const steps = [
+                { num: 1, label: isFr ? "Panier" : "Cart", href: "cart.html" },
+                { num: 2, label: isFr ? "Livraison & Paiement" : "Checkout", href: "checkout.html" },
+                { num: 3, label: isFr ? "Confirmation" : "Confirmed", href: null }
+            ];
+            const stepper = document.createElement("nav");
+            stepper.className = "mse-progress-stepper";
+            stepper.setAttribute("aria-label", isFr ? "Progression de commande" : "Order progress");
+            stepper.innerHTML = `
+                <div class="mse-progress-track"><div class="mse-progress-fill" style="width:${fillPct}"></div></div>
+                ${steps.map((s) => {
+                    const stateClass = s.num < activeStep ? "is-complete" : (s.num === activeStep ? "is-active" : "");
+                    const dotContent = s.num < activeStep ? '<i class="fa-solid fa-check"></i>' : String(s.num);
+                    const tag = s.href && s.num < activeStep ? "a" : "div";
+                    const hrefAttr = tag === "a" ? ` href="${s.href}"` : "";
+                    return `<${tag} class="mse-step-item ${stateClass}"${hrefAttr}>
+                        <span class="mse-step-dot">${dotContent}</span>
+                        <span>${s.label}</span>
+                    </${tag}>`;
+                }).join("")}
+            `;
+            if (successCard) {
+                successCard.parentNode.insertBefore(stepper, successCard);
+                stepper.style.marginBottom = "22px";
+            } else {
+                stepperHost.appendChild(stepper);
+            }
+        }
+
+        // 2. Real-time non-blocking input validation feedback
+        document.querySelectorAll(".form-group input, .form-group select, .form-group textarea").forEach(function (field) {
+            const type = (field.getAttribute("type") || "").toLowerCase();
+            if (type === "hidden" || type === "radio" || type === "checkbox" || type === "file" || field.readOnly || field.disabled) {
+                return;
+            }
+            const updateValidity = function (showInvalid) {
+                const val = (field.value || "").trim();
+                if (!val && !field.required) {
+                    field.classList.remove("mse-input-valid", "mse-input-invalid");
+                    return;
+                }
+                if (field.checkValidity() && val.length > 0) {
+                    field.classList.add("mse-input-valid");
+                    field.classList.remove("mse-input-invalid");
+                } else if (showInvalid && (val.length > 0 || field.required)) {
+                    field.classList.remove("mse-input-valid");
+                    field.classList.add("mse-input-invalid");
+                } else {
+                    field.classList.remove("mse-input-valid", "mse-input-invalid");
+                }
+            };
+            field.addEventListener("input", function () { updateValidity(false); });
+            field.addEventListener("blur", function () { updateValidity(true); });
+        });
+
+        // 3. Smooth entrance on catalog product cards
+        document.querySelectorAll(".shop-product").forEach(function (card, idx) {
+            card.classList.add("mse-content-enter");
+            card.style.animationDelay = `${Math.min(idx * 25, 220)}ms`;
+        });
+    }
+
     /* =========================================================
        18. INITIALIZATION
     ========================================================= */
@@ -5197,6 +5313,7 @@ function initMainApp() {
     try { initServicesPortfolio(); } catch (err) { console.warn("initServicesPortfolio:", err); }
     try { initHeroSlideshow(); } catch (err) { console.warn("initHeroSlideshow:", err); }
     try { initGlobalSocialProofToasts(); } catch (err) { console.warn("initGlobalSocialProofToasts:", err); }
+    try { initMicroInteractions(); } catch (err) { console.warn("initMicroInteractions:", err); }
 }
 
 if (document.readyState === "loading") {

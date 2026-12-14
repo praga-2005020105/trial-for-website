@@ -6244,6 +6244,279 @@ html, body {
   color: #94a3b8 !important;
 }
 
+/* =========================================================
+   MICRO-INTERACTIONS (Motion Polish & Accessibility)
+========================================================= */
+
+/* 1. Animated Theme Switching (View Transitions API + Fallback) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+  animation: mseThemeReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes mseThemeReveal {
+  from {
+    clip-path: circle(0px at var(--vt-x, 90%) var(--vt-y, 24px));
+  }
+  to {
+    clip-path: circle(150vmax at var(--vt-x, 90%) var(--vt-y, 24px));
+  }
+}
+
+html.theme-transitioning body,
+html.theme-transitioning .navbar,
+html.theme-transitioning .top-bar,
+html.theme-transitioning .shop-product,
+html.theme-transitioning .config-card,
+html.theme-transitioning .checkout-section,
+html.theme-transitioning .checkout-summary,
+html.theme-transitioning .cart-item,
+html.theme-transitioning .cart-summary {
+  transition: background-color 0.28s ease, color 0.28s ease, border-color 0.28s ease;
+}
+
+/* 2. Connected Progress Indicator (Cart -> Checkout -> Confirmed) */
+.mse-progress-stepper {
+  width: min(560px, 100%);
+  margin: 18px auto 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  padding: 0 6px;
+}
+
+.mse-progress-track {
+  position: absolute;
+  top: 15px;
+  left: 36px;
+  right: 36px;
+  height: 3px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.mse-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #111827, #ff0f39);
+  border-radius: 999px;
+  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mse-step-item {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  text-decoration: none;
+}
+
+.mse-step-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #cbd5e1;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  transition: transform 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
+}
+
+.mse-step-item.is-complete .mse-step-dot {
+  background: #111827;
+  border-color: #111827;
+  color: #ffffff;
+}
+
+.mse-step-item.is-active {
+  color: #111827;
+}
+
+.mse-step-item.is-active .mse-step-dot {
+  background: #ff0f39;
+  border-color: #ff0f39;
+  color: #ffffff;
+  transform: scale(1.08);
+  box-shadow: 0 0 0 4px rgba(255, 15, 57, 0.16);
+}
+
+:root[data-theme="dark"] .mse-progress-track {
+  background: #272d3d;
+}
+
+:root[data-theme="dark"] .mse-progress-fill {
+  background: linear-gradient(90deg, #f8fafc, #ff0f39);
+}
+
+:root[data-theme="dark"] .mse-step-item {
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .mse-step-dot {
+  background: #151822;
+  border-color: #334155;
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .mse-step-item.is-complete .mse-step-dot {
+  background: #f8fafc;
+  border-color: #f8fafc;
+  color: #0f172a;
+}
+
+:root[data-theme="dark"] .mse-step-item.is-active {
+  color: #f8fafc;
+}
+
+/* 3. Content Entrance & Bounded Scroll Containers */
+@keyframes mseContentFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.mse-content-enter {
+  animation: mseContentFadeIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mobile-menu,
+.neon-fonts-scroll-container,
+.search-modal-content {
+  overscroll-behavior: contain;
+}
+
+/* 4. Real-Time Input Validation Feedback */
+.form-group input.mse-input-valid,
+.form-group select.mse-input-valid,
+.form-group textarea.mse-input-valid {
+  border-color: #16a34a !important;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.12);
+}
+
+.form-group input.mse-input-invalid,
+.form-group select.mse-input-invalid,
+.form-group textarea.mse-input-invalid {
+  border-color: #dc2626 !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12);
+  animation: mseInputShake 0.28s ease;
+}
+
+@keyframes mseInputShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+
+/* 5. Particle Burst Feedback & Cart Badge Pop */
+.mse-particle-dot {
+  position: fixed;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 999999;
+  will-change: transform, opacity;
+  animation: mseParticleBurst 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes mseParticleBurst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx, 0px), var(--dy, -24px)) scale(0.25);
+  }
+}
+
+@keyframes mseBadgePop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.38); }
+  100% { transform: scale(1); }
+}
+
+.cart-badge-pop {
+  animation: mseBadgePop 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 6. Animated Empty-State Transition (+ Dark Mode Polish) */
+@keyframes mseEmptyStateIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.empty-cart,
+#wishlistEmpty {
+  animation: mseEmptyStateIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-theme="dark"] .empty-cart,
+:root[data-theme="dark"] #wishlistEmpty {
+  background: #151822 !important;
+  border-color: #272d3d !important;
+  color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .empty-cart p,
+:root[data-theme="dark"] #wishlistEmpty p {
+  color: #94a3b8 !important;
+}
+
+/* Accessibility: Respect Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  ::view-transition-group(*) {
+    animation: none !important;
+  }
+  .mse-content-enter,
+  .mse-particle-dot,
+  .cart-badge-pop,
+  .empty-cart,
+  #wishlistEmpty,
+  .form-group input.mse-input-invalid {
+    animation: none !important;
+  }
+  .mse-progress-fill,
+  .mse-step-dot {
+    transition: none !important;
+  }
+}
+
 
 
 
