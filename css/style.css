@@ -280,6 +280,41 @@ p {
   flex-wrap: wrap;
 }
 
+.top-bar-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #f8fafc;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  padding: 5px 10px;
+  border-radius: 20px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.theme-toggle-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme="dark"] .theme-toggle-btn {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fde68a;
+}
+
 .lang-switch {
   display: inline-flex;
   align-items: center;
@@ -289,6 +324,10 @@ p {
   border-radius: 20px;
   padding: 3px;
   margin-left: auto;
+}
+
+.top-bar-controls .lang-switch {
+  margin-left: 0;
 }
 
 .lang-switch button {
@@ -3227,9 +3266,24 @@ p {
 }
 
 @media (max-width: 600px) {
-  .shop-products-grid, .products-grid { grid-template-columns: 1fr; }
+  .shop-products-grid, .products-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 10px;
+  }
   .shop-product-image, .product-image { height: auto; aspect-ratio: 4 / 3; }
   .shop-product-image img, .product-image img { height: 100%; width: 100%; object-fit: cover; }
+  .shop-product .wishlist, .product-card .wishlist {
+    width: 28px;
+    height: 28px;
+    top: 8px;
+    right: 8px;
+    font-size: 12px;
+  }
+  .product-details, .shop-product-details { padding: 8px 2px; }
+  .product-details h3, .shop-product-details h3 { font-size: 14px; line-height: 1.25; margin: 4px 0; }
+  .product-price, .shop-price { font-size: 13px; margin-bottom: 6px; }
+  .shop-product-details > div { flex-direction: column !important; gap: 5px !important; }
+  .shop-add-cart, .shop-product-details .btn { padding: 8px 6px !important; font-size: 11px !important; width: 100%; }
   .wishlist-grid { grid-template-columns: 1fr; }
   .trust-container { grid-template-columns: repeat(2, 1fr); }
   .category-grid, .reviews-grid, .about-grid { grid-template-columns: 1fr; }
@@ -4616,15 +4670,16 @@ html, body {
     }
 }
 
-/* --- Products Catalog Grid: Mobile Alignment --- */
+/* --- Products Catalog Grid: Mobile Alignment (2-Column Amazon-Style) --- */
 @media (max-width: 600px) {
     .shop-products-grid {
-        grid-template-columns: 1fr !important;
-        gap: 16px !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 12px 10px !important;
         padding: 0 8px;
     }
     .shop-product {
         max-width: 100%;
+        min-width: 0;
     }
     .shop-product-image img {
         width: 100%;
@@ -5717,6 +5772,479 @@ html, body {
     width: calc(100vw - 24px);
   }
 }
+
+/* =========================================================
+   DARK MODE THEME (:root[data-theme="dark"])
+========================================================= */
+:root {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --primary-color: #f8fafc;
+  --secondary-color: #141720;
+  --text-color: #f1f5f9;
+  --light-text: #94a3b8;
+  --lighter-text: #cbd5e1;
+  --lightest-text: #64748b;
+  --border-color: #272d3d;
+  --border-subtle: #272d3d;
+  --customizer-bg-card: #151822;
+  --customizer-border: #272d3d;
+  --customizer-border-hover: #475569;
+  --customizer-text-primary: #f1f5f9;
+  --customizer-text-secondary: #cbd5e1;
+  --customizer-text-muted: #94a3b8;
+}
+
+:root[data-theme="dark"] body {
+  background-color: #0c0e14;
+  background-image:
+    radial-gradient(circle at 10% 14%, rgba(255, 15, 57, 0.08) 0%, transparent 40%),
+    radial-gradient(circle at 88% 82%, rgba(59, 130, 246, 0.07) 0%, transparent 45%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  color: #f1f5f9;
+}
+
+:root[data-theme="dark"] .top-bar {
+  background: #06070b;
+  border-bottom: 1px solid #1e2330;
+}
+
+:root[data-theme="dark"] .navbar,
+:root[data-theme="dark"] .navbar.scrolled {
+  background: rgba(14, 17, 24, 0.96);
+  border-bottom-color: #232938;
+}
+
+:root[data-theme="dark"] .brand-text,
+:root[data-theme="dark"] .desktop-menu a:hover,
+:root[data-theme="dark"] .desktop-menu a.active,
+:root[data-theme="dark"] .nav-icons a,
+:root[data-theme="dark"] .nav-icons button,
+:root[data-theme="dark"] .mobile-menu-btn {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .desktop-menu a {
+  color: #cbd5e1;
+}
+
+:root[data-theme="dark"] .desktop-menu a::after {
+  background: #f8fafc;
+}
+
+:root[data-theme="dark"] .mobile-menu {
+  background: #12151f;
+  border-top-color: #232938;
+}
+
+:root[data-theme="dark"] .mobile-menu a {
+  color: #e2e8f0;
+  border-bottom-color: #1f2535;
+}
+
+:root[data-theme="dark"] .hero,
+:root[data-theme="dark"] .shop-header,
+:root[data-theme="dark"] .trust,
+:root[data-theme="dark"] .about-section,
+:root[data-theme="dark"] .testimonials-section {
+  background: #12151f;
+}
+
+:root[data-theme="dark"] .hero h1,
+:root[data-theme="dark"] .hero h1 span,
+:root[data-theme="dark"] .shop-header h1,
+:root[data-theme="dark"] .section-header h2,
+:root[data-theme="dark"] .product-details h3,
+:root[data-theme="dark"] .shop-product-details h3,
+:root[data-theme="dark"] .product-price,
+:root[data-theme="dark"] .shop-price,
+:root[data-theme="dark"] .product-customizer-title,
+:root[data-theme="dark"] .live-price-ticker,
+:root[data-theme="dark"] .neon-live-price,
+:root[data-theme="dark"] .neon-step-title,
+:root[data-theme="dark"] .cart-heading h1,
+:root[data-theme="dark"] .checkout-heading h1,
+:root[data-theme="dark"] .wishlist-heading h1 {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .hero-text p,
+:root[data-theme="dark"] .shop-header p,
+:root[data-theme="dark"] .config-product-desc,
+:root[data-theme="dark"] .price-tax-hint {
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .shop-product-image,
+:root[data-theme="dark"] .product-image,
+:root[data-theme="dark"] .wishlist-card .card-img-wrap {
+  background: #1b202d;
+}
+
+:root[data-theme="dark"] .wishlist,
+:root[data-theme="dark"] .quick-add {
+  background: #1e2433;
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .shop-add-cart,
+:root[data-theme="dark"] .filter-btn,
+:root[data-theme="dark"] .sort-box select,
+:root[data-theme="dark"] .shop-search-input-box {
+  background: #151822;
+  color: #f1f5f9;
+  border-color: #2c3345;
+}
+
+:root[data-theme="dark"] .shop-search-input-box input {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .filter-btn.active,
+:root[data-theme="dark"] .shop-add-cart:hover {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #f8fafc;
+}
+
+:root[data-theme="dark"] .config-header-card,
+:root[data-theme="dark"] .config-card,
+:root[data-theme="dark"] .neon-configurator-card,
+:root[data-theme="dark"] .cart-item,
+:root[data-theme="dark"] .cart-summary,
+:root[data-theme="dark"] .wishlist-card,
+:root[data-theme="dark"] .wishlist-empty,
+:root[data-theme="dark"] .empty-cart,
+:root[data-theme="dark"] .policy-main,
+:root[data-theme="dark"] .auth-card,
+:root[data-theme="dark"] .account-stat-card,
+:root[data-theme="dark"] .search-modal-content,
+:root[data-theme="dark"] .delivery-estimate-card,
+:root[data-theme="dark"] .option-btn-card,
+:root[data-theme="dark"] .neon-option-card,
+:root[data-theme="dark"] .neon-color-btn,
+:root[data-theme="dark"] .wishlist-product-button,
+:root[data-theme="dark"] .quantity-wrapper {
+  background: #151822 !important;
+  border-color: #272d3d !important;
+  color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .option-btn-card.active,
+:root[data-theme="dark"] .neon-option-card.active,
+:root[data-theme="dark"] .neon-color-btn.active {
+  background: #1f2433 !important;
+}
+
+:root[data-theme="dark"] .config-card input[type="text"],
+:root[data-theme="dark"] .config-card input[type="number"],
+:root[data-theme="dark"] .config-card select,
+:root[data-theme="dark"] .config-card textarea,
+:root[data-theme="dark"] .neon-textarea,
+:root[data-theme="dark"] .neon-step-section select,
+:root[data-theme="dark"] .quantity-wrapper input,
+:root[data-theme="dark"] .quantity-wrapper button {
+  background-color: #0e1118 !important;
+  color: #f8fafc !important;
+  border-color: #2e364a !important;
+}
+
+:root[data-theme="dark"] .config-card select,
+:root[data-theme="dark"] .neon-step-section select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+}
+
+:root[data-theme="dark"] .config-card label,
+:root[data-theme="dark"] .service-checkbox-row,
+:root[data-theme="dark"] .neon-color-title,
+:root[data-theme="dark"] .cart-product-info h3,
+:root[data-theme="dark"] .cart-product-info p,
+:root[data-theme="dark"] .wishlist-card .card-body h3 a,
+:root[data-theme="dark"] .wishlist-card .card-price,
+:root[data-theme="dark"] .summary-row {
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] .config-step-num,
+:root[data-theme="dark"] .neon-align-group {
+  background: #202636;
+  color: #cbd5e1;
+  border-color: #2e364a;
+}
+
+:root[data-theme="dark"] .neon-align-btn {
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .neon-align-btn.active {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+:root[data-theme="dark"] .cookie-banner {
+  background: #151822;
+  color: #f1f5f9;
+  border-top: 1px solid #272d3d;
+}
+
+/* 1. Desktop active/inline nav links (e.g., "Créateur Néon") */
+:root[data-theme="dark"] .desktop-menu a[style],
+:root[data-theme="dark"] .desktop-menu a.active[style] {
+  color: #facc15 !important;
+}
+
+/* 2. Mobile menu button */
+:root[data-theme="dark"] .mobile-menu-btn {
+  background: #1a2030;
+  color: #f8fafc;
+  border-color: #334155;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="dark"] .mobile-menu-btn:hover,
+:root[data-theme="dark"] .mobile-menu-btn:focus-visible {
+  background: #232b3e;
+  border-color: #64748b;
+}
+
+:root[data-theme="dark"] .mobile-menu-btn[aria-expanded="true"] {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #f8fafc;
+}
+
+/* 3. Breadcrumbs & Neon Builder Heading / Assurance */
+:root[data-theme="dark"] .breadcrumb,
+:root[data-theme="dark"] .breadcrumb a,
+:root[data-theme="dark"] .breadcrumb span {
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .breadcrumb .current-crumb,
+:root[data-theme="dark"] .breadcrumb strong {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] div[style*="margin:24px auto"] a[style*="color:#555"],
+:root[data-theme="dark"] div[style*="margin:24px auto"] span {
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] div[style*="margin:24px auto"] strong[style*="color:#111"],
+:root[data-theme="dark"] div[style*="margin:24px auto"] h1[style*="color:#111"] {
+  color: #f8fafc !important;
+}
+
+/* 4. Neon Builder Controls, Font Cards, Pills, Wall Buttons */
+:root[data-theme="dark"] .neon-simulator-toolbar span[style*="color:#333"],
+:root[data-theme="dark"] .neon-builder-page label[style*="color:#444"] {
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] .neon-builder-page span[style*="color:#777"] {
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] .neon-wall-btn {
+  background: #1a2030;
+  color: #e2e8f0;
+  border-color: #334155;
+}
+
+:root[data-theme="dark"] .neon-wall-btn.active {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #f8fafc;
+}
+
+:root[data-theme="dark"] #btnToggleDayNight {
+  background: #1a2030 !important;
+  color: #e2e8f0 !important;
+  border-color: #334155 !important;
+}
+
+:root[data-theme="dark"] [data-i18n="neonAtelierAssurance"] {
+  background: #151822 !important;
+  border-color: #272d3d !important;
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] .font-filter-pill {
+  background: #1a2030;
+  color: #cbd5e1;
+  border-color: #334155;
+}
+
+:root[data-theme="dark"] .font-filter-pill.active {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #f8fafc;
+}
+
+:root[data-theme="dark"] .neon-font-card {
+  background: #1a2030;
+  border-color: #334155;
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .neon-font-card:hover {
+  border-color: #64748b;
+  background: #232b3e;
+}
+
+:root[data-theme="dark"] .neon-font-card.active {
+  background: #252f45;
+  border-color: #facc15;
+}
+
+:root[data-theme="dark"] .neon-font-preview {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .neon-font-name {
+  color: #94a3b8;
+}
+
+/* 5. Cart Quantity Control */
+:root[data-theme="dark"] .quantity-control {
+  background: #1a2030;
+  border-color: #334155;
+}
+
+:root[data-theme="dark"] .quantity-control button {
+  background: #232b3e;
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .quantity-control button:hover {
+  background: #334155;
+}
+
+:root[data-theme="dark"] .quantity-control span {
+  color: #f8fafc;
+}
+
+/* 6. Checkout Sections, Payment Options & Order Summary */
+:root[data-theme="dark"] .checkout-section {
+  background: #151822;
+  border-color: #272d3d;
+  color: #f1f5f9;
+}
+
+:root[data-theme="dark"] .checkout-section h2,
+:root[data-theme="dark"] .checkout-section label {
+  color: #f1f5f9;
+}
+
+:root[data-theme="dark"] .checkout-section input:not([type="radio"]):not([type="checkbox"]),
+:root[data-theme="dark"] .checkout-section select {
+  background: #1a2030;
+  color: #f8fafc;
+  border-color: #334155;
+}
+
+:root[data-theme="dark"] .payment-option {
+  background: #1a2030 !important;
+  border-color: #334155 !important;
+  color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] #cardPaymentOption {
+  border-color: #facc15 !important;
+}
+
+:root[data-theme="dark"] .payment-option span[style*="color:#555"],
+:root[data-theme="dark"] .payment-option label[style*="color:#374151"],
+:root[data-theme="dark"] .payment-option div[style*="color:#6b7280"],
+:root[data-theme="dark"] .payment-option p[style*="color:#555"] {
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] #cardFields {
+  border-top-color: #272d3d !important;
+}
+
+:root[data-theme="dark"] #stripeCardElement {
+  background: #ffffff !important;
+  border-color: #475569 !important;
+}
+
+:root[data-theme="dark"] #paypalPaymentOption span[style*="color:#003087"] {
+  color: #60a5fa !important;
+}
+
+:root[data-theme="dark"] #whatsappPaymentOption {
+  border-color: #25d366 !important;
+  background: #0f291e !important;
+}
+
+:root[data-theme="dark"] #whatsappPaymentOption strong[style*="color:#075e54"] {
+  color: #6ee7b7 !important;
+}
+
+:root[data-theme="dark"] .checkout-summary {
+  background: #151822 !important;
+  border-color: #272d3d !important;
+  color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .checkout-summary h2,
+:root[data-theme="dark"] .checkout-summary .summary-row,
+:root[data-theme="dark"] .checkout-summary .summary-row span,
+:root[data-theme="dark"] .checkout-summary .summary-row strong {
+  color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .checkout-summary div[style*="border-top:1px solid #eee"] {
+  border-top-color: #272d3d !important;
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] .place-order-button {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+/* 7. Neon Simulator Toolbar, Product Stepper & Delivery Estimate Card */
+:root[data-theme="dark"] .neon-simulator-toolbar {
+  background: #151822;
+  border-color: #272d3d;
+}
+
+:root[data-theme="dark"] .dark-stepper {
+  background: #1a2030;
+  border-color: #334155;
+}
+
+:root[data-theme="dark"] .dark-stepper button,
+:root[data-theme="dark"] .dark-stepper input {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .dark-stepper button:hover {
+  background: #232b3e;
+}
+
+:root[data-theme="dark"] .delivery-estimate-card {
+  background: #151822 !important;
+  border-color: #272d3d !important;
+}
+
+:root[data-theme="dark"] .delivery-estimate-card strong[data-i18n="leadTimeTitle"] {
+  color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .delivery-estimate-card span[data-i18n="leadTimeDesc"] {
+  color: #94a3b8 !important;
+}
+
+
 
 
 

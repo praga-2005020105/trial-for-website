@@ -69,8 +69,11 @@ app.all("/api/*", (req, res) => {
 app.use(express.static(__dirname, {
   dotfiles: "ignore",
   maxAge: "1d",
-  setHeaders: (res, path) => {
+  setHeaders: (res, filePath) => {
     applySecurityHeaders(res);
+    if (filePath.endsWith(".html")) {
+      res.setHeader("Cache-Control", "no-cache");
+    }
   }
 }));
 

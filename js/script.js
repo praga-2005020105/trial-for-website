@@ -62,6 +62,86 @@ function initMainApp() {
     }
 
     /* =========================================================
+       1B. ACCESSIBLE DARK / LIGHT MODE THEME SWITCHER
+    ========================================================= */
+    function initThemeSwitcher() {
+        function getSystemTheme() {
+            return (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+        }
+
+        function getSavedTheme() {
+            try {
+                const stored = localStorage.getItem("mseTheme");
+                if (stored === "dark" || stored === "light") return stored;
+            } catch (e) {}
+            return null;
+        }
+
+        function applyTheme(theme) {
+            const isDark = theme === "dark";
+            if (isDark) {
+                document.documentElement.setAttribute("data-theme", "dark");
+            } else {
+                document.documentElement.removeAttribute("data-theme");
+            }
+            const btn = document.getElementById("themeToggleBtn");
+            if (btn) {
+                btn.setAttribute("aria-pressed", isDark ? "true" : "false");
+                btn.setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
+                btn.innerHTML = isDark
+                    ? '<i class="fa-solid fa-sun"></i> <span>Light</span>'
+                    : '<i class="fa-solid fa-moon"></i> <span>Dark</span>';
+            }
+        }
+
+        const topBarInner = document.querySelector(".top-bar-inner");
+        if (topBarInner && !document.getElementById("themeToggleBtn")) {
+            const toggleBtn = document.createElement("button");
+            toggleBtn.type = "button";
+            toggleBtn.id = "themeToggleBtn";
+            toggleBtn.className = "theme-toggle-btn";
+            toggleBtn.setAttribute("aria-pressed", "false");
+
+            const langSwitch = topBarInner.querySelector(".lang-switch");
+            let controlsWrap = topBarInner.querySelector(".top-bar-controls");
+            if (!controlsWrap) {
+                controlsWrap = document.createElement("div");
+                controlsWrap.className = "top-bar-controls";
+                if (langSwitch && langSwitch.parentNode === topBarInner) {
+                    topBarInner.insertBefore(controlsWrap, langSwitch);
+                    controlsWrap.appendChild(toggleBtn);
+                    controlsWrap.appendChild(langSwitch);
+                } else {
+                    controlsWrap.appendChild(toggleBtn);
+                    topBarInner.appendChild(controlsWrap);
+                }
+            } else {
+                controlsWrap.prepend(toggleBtn);
+            }
+
+            toggleBtn.addEventListener("click", function () {
+                const currentlyDark = document.documentElement.getAttribute("data-theme") === "dark";
+                const nextTheme = currentlyDark ? "light" : "dark";
+                try { localStorage.setItem("mseTheme", nextTheme); } catch (e) {}
+                applyTheme(nextTheme);
+            });
+        }
+
+        applyTheme(getSavedTheme() || getSystemTheme());
+
+        if (window.matchMedia) {
+            try {
+                window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function (e) {
+                    if (!getSavedTheme()) {
+                        applyTheme(e.matches ? "dark" : "light");
+                    }
+                });
+            } catch (e) {}
+        }
+    }
+    initThemeSwitcher();
+
+    /* =========================================================
        2. STORAGE & LOCAL DATA MANAGEMENT
     ========================================================= */
 
