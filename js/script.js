@@ -65,10 +65,6 @@ function initMainApp() {
        1B. ACCESSIBLE DARK / LIGHT MODE THEME SWITCHER
     ========================================================= */
     function initThemeSwitcher() {
-        function getSystemTheme() {
-            return (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
-        }
-
         function getSavedTheme() {
             try {
                 const stored = localStorage.getItem("mseTheme");
@@ -164,17 +160,7 @@ function initMainApp() {
             });
         }
 
-        applyTheme(getSavedTheme() || getSystemTheme());
-
-        if (window.matchMedia) {
-            try {
-                window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function (e) {
-                    if (!getSavedTheme()) {
-                        applyTheme(e.matches ? "dark" : "light");
-                    }
-                });
-            } catch (e) {}
-        }
+        applyTheme(getSavedTheme() || "dark");
     }
     initThemeSwitcher();
 
