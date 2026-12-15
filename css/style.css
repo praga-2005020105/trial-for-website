@@ -6785,6 +6785,55 @@ html.theme-transitioning .cart-summary {
   color: #cbd5e1 !important;
 }
 
+/* Mobile Menu Active/Inline Links, Neon File Input & Checkout Auth Banner Dark Mode */
+:root[data-theme="dark"] .mobile-menu a {
+  color: #e2e8f0 !important;
+  border-bottom-color: #232938 !important;
+}
+
+:root[data-theme="dark"] .mobile-menu a[style] {
+  color: #facc15 !important;
+}
+
+:root[data-theme="dark"] .mobile-menu a.active {
+  background: #1e293b !important;
+  color: #facc15 !important;
+}
+
+:root[data-theme="dark"] .neon-builder-page input[type="file"],
+:root[data-theme="dark"] #neonLogoInput {
+  background: #1a2030 !important;
+  color: #cbd5e1 !important;
+  border: 1px solid #334155 !important;
+  border-radius: 6px;
+  padding: 6px;
+}
+
+:root[data-theme="dark"] .neon-builder-page div[style*="background:#fafaf8"] {
+  background: #1a2030 !important;
+  border-color: #334155 !important;
+}
+
+:root[data-theme="dark"] label[for="neonLogoInput"] {
+  color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] #neonSelectedColorLabel,
+:root[data-theme="dark"] #selectedColorLabel {
+  color: #f8fafc !important;
+}
+
+:root[data-theme="dark"] #checkoutAuthBanner > div {
+  background: #1a2030 !important;
+  border-color: #334155 !important;
+  color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] #checkoutAuthBanner strong,
+:root[data-theme="dark"] #checkoutAuthBanner p {
+  color: #f1f5f9 !important;
+}
+
 
 
 
