@@ -14,7 +14,7 @@
     <meta name="twitter:card" content="summary_large_image">
 
     <script>(function(){try{var t=localStorage.getItem("mseTheme");if(t!=="light"){document.documentElement.setAttribute("data-theme","dark");}}catch(e){}})();</script>
-    <link rel="stylesheet" href="css/style.css?v=20261218-1">
+    <link rel="stylesheet" href="css/style.css?v=20261218-2">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -88,8 +88,11 @@
     <main class="success-page" style="max-width:850px;margin:50px auto;padding:0 20px;">
         <div class="success-box" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:8px;padding:40px 30px;text-align:center;">
 
-            <div style="width:64px;height:64px;background:#111;color:#fff;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:30px;margin-bottom:20px;">
-                ✓
+            <div class="mse-check-badge" style="width:64px;height:64px;background:#111;color:#fff;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;margin-bottom:20px;">
+                <svg class="mse-check-draw" viewBox="0 0 52 52" width="38" height="38" aria-hidden="true">
+                    <circle class="mse-check-circle" cx="26" cy="26" r="22" fill="none" stroke="#10b981" stroke-width="3.5" />
+                    <path class="mse-check-tick" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M15 27l7 7 15-16" />
+                </svg>
             </div>
 
             <p style="font-size:12px;letter-spacing:1.5px;color:#777;font-weight:700;margin-bottom:6px;">
@@ -229,7 +232,7 @@
     </a>
 
     <script src="js/language-switch.js"></script>
-    <script src="js/script.js?v=20261218-1"></script>
+    <script src="js/script.js?v=20261218-2"></script>
     <script>
     document.addEventListener("DOMContentLoaded", function () {
         function escapeHtml(value) {

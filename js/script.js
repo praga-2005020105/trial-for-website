@@ -1633,6 +1633,9 @@ function initMainApp() {
             });
         }
 
+        while (container.children.length >= 4) {
+            container.firstElementChild.remove();
+        }
         container.appendChild(toast);
 
         setTimeout(() => {
@@ -1914,12 +1917,43 @@ function initMainApp() {
 
     let isNightMode = true; // Lights ON by default for dramatic presentation
 
-    // Helper: trigger price pulse animation
+    // Helper: trigger price pulse & smooth numeric odometer roll
+    let lastAnimatedPrice = null;
+    let priceAnimFrame = null;
     function triggerPricePulse() {
         if (!productPriceDisplay) return;
         productPriceDisplay.classList.remove("price-pulse");
         void productPriceDisplay.offsetWidth; // reflow
         productPriceDisplay.classList.add("price-pulse");
+
+        const targetVal = Number(customizerCalculatedTotal);
+        if (
+            !Number.isFinite(targetVal) ||
+            (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+        ) {
+            lastAnimatedPrice = targetVal;
+            return;
+        }
+        const startVal = lastAnimatedPrice === null ? targetVal : lastAnimatedPrice;
+        lastAnimatedPrice = targetVal;
+        if (Math.abs(targetVal - startVal) < 0.01) return;
+
+        if (priceAnimFrame) cancelAnimationFrame(priceAnimFrame);
+        const startTime = performance.now();
+        const duration = 260;
+        const step = (now) => {
+            const p = Math.min(1, (now - startTime) / duration);
+            const eased = 1 - Math.pow(1 - p, 3);
+            const cur = startVal + (targetVal - startVal) * eased;
+            productPriceDisplay.textContent = formatPrice(cur);
+            if (p < 1) {
+                priceAnimFrame = requestAnimationFrame(step);
+            } else {
+                productPriceDisplay.textContent = formatPrice(targetVal);
+                priceAnimFrame = null;
+            }
+        };
+        priceAnimFrame = requestAnimationFrame(step);
     }
 
     // Helper: update HUD pill
@@ -4329,10 +4363,20 @@ function initMainApp() {
         grid.querySelectorAll(".wishlist-remove-btn").forEach(btn => {
             btn.addEventListener("click", function () {
                 const idx = Number(this.getAttribute("data-index"));
-                wishlist.splice(idx, 1);
-                saveWishlist();
-                renderWishlistPage();
-                updateAllWishlistButtons();
+                const card = this.closest(".wishlist-card");
+                const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                const finish = () => {
+                    wishlist.splice(idx, 1);
+                    saveWishlist();
+                    renderWishlistPage();
+                    updateAllWishlistButtons();
+                };
+                if (card && !reduced) {
+                    card.classList.add("mse-row-collapsing");
+                    setTimeout(finish, 200);
+                } else {
+                    finish();
+                }
             });
         });
 
@@ -4499,9 +4543,19 @@ function initMainApp() {
         cartContent.querySelectorAll(".remove-item").forEach(btn => {
             btn.addEventListener("click", () => {
                 const i = Number(btn.getAttribute("data-index"));
-                cart.splice(i, 1);
-                saveCart();
-                renderCartPage();
+                const row = btn.closest(".cart-item");
+                const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                const finish = () => {
+                    cart.splice(i, 1);
+                    saveCart();
+                    renderCartPage();
+                };
+                if (row && !reduced) {
+                    row.classList.add("mse-row-collapsing");
+                    setTimeout(finish, 200);
+                } else {
+                    finish();
+                }
             });
         });
 
