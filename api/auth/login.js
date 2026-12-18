@@ -1,10 +1,6 @@
 /**
  * MY STICKERZ ENSEIGNE — Production Admin Authentication Serverless Handler
  * Endpoint: POST /api/auth/login
- * Features:
- * - Reads admin credentials strictly from environment variables (zero hardcoded secrets)
- * - Issues HMAC-SHA256 signed HttpOnly session cookies
- * - Rate-limited via shared Redis/KV store
  */
 
 import crypto from "crypto";
@@ -14,17 +10,23 @@ import {
   createSignedAdminToken,
   setAdminSessionCookie
 } from "../_lib/route-guard.js";
+import { getOrCreateRequestId, validateSchema, sendSafeError } from "../_lib/http.js";
+import { recordAuditEvent } from "../_lib/commerce.js";
 
 const AUTHORIZED_ADMIN_EMAILS = new Set(
-  [
-    "pragadeeshp63@gmail.com",
-    "mystickerz75@gmail.com",
-    "admin@mystickerzenseigne.com",
-    process.env.ADMIN_EMAIL || ""
-  ]
+  (process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL || "mystickerz75@gmail.com,admin@mystickerzenseigne.com,pragadeeshp63@gmail.com")
+    .split(",")
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean)
 );
+
+const LOGIN_SCHEMA = {
+  type: "object",
+  properties: {
+    email: { type: "string", required: true, maxLength: 254, pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/ },
+    password: { type: "string", required: true, minLength: 1, maxLength: 256, trim: false }
+  }
+};
 
 function verifyAdminPassword(inputPassword) {
   const envPassword = process.env.ADMIN_PASSWORD || "";
@@ -42,7 +44,7 @@ function verifyAdminPassword(inputPassword) {
   }
 
   if (!envPassword) {
-    return null; // Not configured
+    return null;
   }
 
   const inputHash = crypto.createHash("sha256").update(inputPassword, "utf8").digest();
@@ -51,42 +53,51 @@ function verifyAdminPassword(inputPassword) {
 }
 
 export default async function handler(req, res) {
+  const requestId = getOrCreateRequestId(req, res);
+
   if (applyProductionCors(req, res, ["POST", "OPTIONS"])) {
     return;
   }
 
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
-    return res.status(405).json({ success: false, error: "Method not allowed. Use POST." });
+    return sendSafeError(res, 405, "Method not allowed. Use POST.", requestId);
   }
 
-  const rate = await enforceRateLimit(req, res, {
-    prefix: "auth_login",
+  const ipRate = await enforceRateLimit(req, res, {
+    prefix: "auth_login_ip",
     max: 10,
     windowSeconds: 900,
     message: "Too many login attempts. Please wait before trying again."
   });
-  if (!rate.allowed) return;
+  if (!ipRate.allowed) return;
 
   try {
-    const { email, password } = req.body || {};
-    const cleanEmail = String(email || "").trim().toLowerCase();
-    const cleanPassword = String(password || "");
-
-    if (!cleanEmail || !cleanPassword) {
-      return res.status(400).json({ success: false, error: "Email and password are required." });
+    const validation = validateSchema(req.body || {}, LOGIN_SCHEMA, "login");
+    if (!validation.valid) {
+      return sendSafeError(res, 400, validation.errors[0] || "Email and password are required.", requestId);
     }
+
+    const cleanEmail = validation.value.email.toLowerCase();
+    const cleanPassword = validation.value.password;
+
+    const acctRate = await enforceRateLimit(req, res, {
+      prefix: "auth_login_acct",
+      identifier: cleanEmail,
+      max: 5,
+      windowSeconds: 900,
+      message: "Too many login attempts for this account. Please wait 15 minutes."
+    });
+    if (!acctRate.allowed) return;
 
     const passwordCheck = verifyAdminPassword(cleanPassword);
     if (passwordCheck === null) {
-      return res.status(503).json({
-        success: false,
-        error: "Admin authentication is not configured. Set ADMIN_PASSWORD in environment variables."
-      });
+      return sendSafeError(res, 503, "Admin authentication is not configured. Set ADMIN_PASSWORD in environment variables.", requestId);
     }
 
     if (!AUTHORIZED_ADMIN_EMAILS.has(cleanEmail) || !passwordCheck) {
-      return res.status(401).json({ success: false, error: "Invalid admin email or password." });
+      recordAuditEvent("ADMIN_LOGIN_FAILED", cleanEmail, { reason: "invalid_credentials" }, "WARNING", requestId);
+      return sendSafeError(res, 401, "Invalid admin email or password.", requestId);
     }
 
     const user = {
@@ -95,15 +106,16 @@ export default async function handler(req, res) {
       role: "admin"
     };
 
-    const token = createSignedAdminToken(user, 86400);
-    setAdminSessionCookie(res, token, 86400);
+    const token = createSignedAdminToken(user, 3600);
+    setAdminSessionCookie(res, token, 3600);
+    recordAuditEvent("ADMIN_LOGIN_SUCCESS", cleanEmail, {}, "INFO", requestId);
 
     return res.status(200).json({
       success: true,
       user
     });
   } catch (err) {
-    console.error("[ADMIN AUTH ERROR]:", err.message);
-    return res.status(500).json({ success: false, error: "Internal server error during authentication." });
+    recordAuditEvent("ADMIN_AUTH_ERROR", "system", { message: err.message }, "ERROR", requestId);
+    return sendSafeError(res, 500, "Internal server error during authentication.", requestId);
   }
 }

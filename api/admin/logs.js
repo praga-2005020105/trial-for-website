@@ -4,15 +4,19 @@
  */
 
 import { applyProductionCors, enforceRateLimit, verifyAdminRequest } from "../_lib/route-guard.js";
+import { getOrCreateRequestId, sendSafeError } from "../_lib/http.js";
+import { getAuditEvents, recordAuditEvent } from "../_lib/commerce.js";
 
 export default async function handler(req, res) {
+  const requestId = getOrCreateRequestId(req, res);
+
   if (applyProductionCors(req, res, ["GET", "OPTIONS"])) {
     return;
   }
 
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
-    return res.status(405).json({ success: false, error: "Method not allowed. Use GET." });
+    return sendSafeError(res, 405, "Method not allowed. Use GET.", requestId);
   }
 
   const rate = await enforceRateLimit(req, res, {
@@ -25,30 +29,13 @@ export default async function handler(req, res) {
 
   const adminSession = verifyAdminRequest(req);
   if (!adminSession) {
-    return res.status(401).json({ success: false, error: "Admin authorization required." });
+    return sendSafeError(res, 401, "Admin authorization required.", requestId);
   }
 
-  const now = new Date();
-  const sampleLogs = [
-    {
-      timestamp: new Date(now - 120000).toISOString(),
-      severity: "INFO",
-      event: "SUPABASE_CONNECTION_VERIFIED",
-      detail: "Cloud database connected to oeombbuhpjawwfcseftm.supabase.co"
-    },
-    {
-      timestamp: new Date(now - 60000).toISOString(),
-      severity: "INFO",
-      event: "RLS_AUDIT_PASS",
-      detail: "Row Level Security active on orders and contact_messages tables"
-    },
-    {
-      timestamp: now.toISOString(),
-      severity: "INFO",
-      event: "ADMIN_SESSION_ACTIVE",
-      detail: "Master workshop admin authenticated via signed HttpOnly session"
-    }
-  ];
+  const logs = getAuditEvents(100);
+  if (logs.length === 0) {
+    recordAuditEvent("ADMIN_LOGS_VIEWED", adminSession.email, {}, "INFO", requestId);
+  }
 
-  return res.status(200).json({ success: true, logs: sampleLogs });
+  return res.status(200).json({ success: true, logs: getAuditEvents(100) });
 }

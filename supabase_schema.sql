@@ -14,9 +14,12 @@ create table if not exists public.orders (
     shipping numeric(10,2) default 0,
     total numeric(10,2) not null default 0,
     payment_method text default 'standard',
+    payment_status text default 'pending',
     status text default 'Pending BAT',
     created_at timestamptz default now()
 );
+
+alter table public.orders add column if not exists payment_status text default 'pending';
 
 -- Turn on Row Level Security (RLS)
 alter table public.orders enable row level security;
@@ -32,10 +35,14 @@ drop policy if exists "Admin order management" on public.orders;
 drop policy if exists "Only admin update orders" on public.orders;
 drop policy if exists "Only admin delete orders" on public.orders;
 
--- Policy A: Anyone (guest or registered customer) can place a new order during checkout
+-- Policy A: Anyone (guest or registered customer) can place a new order with valid non-empty order_number and non-negative total
 create policy "Allow public insert to orders"
     on public.orders for insert
-    with check (true);
+    with check (
+        length(trim(order_number)) >= 4
+        and total >= 0
+        and coalesce(customer->>'email', '') ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    );
 
 -- Policy B: STRICT RLS — Customers can ONLY view their own orders; Workshop Admins view all
 create policy "Customers view own orders"
@@ -193,3 +200,83 @@ values (
     'Production'
 )
 on conflict (order_number) do nothing;
+
+-- 6. ATOMIC INVENTORY TABLE & CONCURRENCY-SAFE STOCK RPC
+create table if not exists public.products (
+    id text primary key,
+    name text not null,
+    price_cents integer not null check (price_cents >= 1000),
+    stock integer not null default 1000 check (stock >= 0),
+    updated_at timestamptz default now()
+);
+
+alter table public.products enable row level security;
+
+drop policy if exists "Public read products" on public.products;
+create policy "Public read products"
+    on public.products for select
+    using (true);
+
+drop policy if exists "Only service role manage products" on public.products;
+create policy "Only service role manage products"
+    on public.products for all
+    using (auth.jwt()->>'role' = 'service_role')
+    with check (auth.jwt()->>'role' = 'service_role');
+
+create or replace function public.deduct_product_stock(p_product_id text, p_qty integer)
+returns boolean
+language plpgsql
+security definer
+as $$
+declare
+    updated_rows integer;
+begin
+    if p_qty is null or p_qty <= 0 then
+        return false;
+    end if;
+    update public.products
+    set stock = stock - p_qty,
+        updated_at = now()
+    where id = p_product_id
+      and stock >= p_qty;
+    get diagnostics updated_rows = row_count;
+    return updated_rows = 1;
+end;
+$$;
+
+create or replace function public.release_product_stock(p_product_id text, p_qty integer)
+returns void
+language plpgsql
+security definer
+as $$
+begin
+    if p_qty is null or p_qty <= 0 then
+        return;
+    end if;
+    update public.products
+    set stock = stock + p_qty,
+        updated_at = now()
+    where id = p_product_id;
+end;
+$$;
+
+-- 7. IDEMPOTENCY KEYS, WEBHOOK EVENTS & AUDIT LOGS (SERVICE ROLE ONLY)
+create table if not exists public.webhook_events (
+    event_id text primary key,
+    event_type text not null,
+    processed_at timestamptz default now()
+);
+alter table public.webhook_events enable row level security;
+
+create table if not exists public.audit_logs (
+    id uuid default gen_random_uuid() primary key,
+    severity text not null default 'INFO',
+    event text not null,
+    actor text not null default 'system',
+    request_id text,
+    details jsonb not null default '{}'::jsonb,
+    created_at timestamptz default now()
+);
+alter table public.audit_logs enable row level security;
+
+create index if not exists idx_audit_logs_created_at on public.audit_logs (created_at desc);

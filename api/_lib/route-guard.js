@@ -14,33 +14,26 @@ export const PRODUCTION_ORIGIN =
   process.env.PRODUCTION_ORIGIN || "https://mystickerzenseigne.com";
 
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString("hex");
+const revokedJtis = new Map(); // jti -> expiresAtMs
 
 function getSigningSecret() {
-  const baseSecret =
+  const configured =
     process.env.AUTH_SESSION_SECRET ||
     process.env.JWT_SECRET ||
     process.env.SESSION_SECRET ||
-    process.env.ADMIN_PASSWORD_HASH ||
-    process.env.ADMIN_PASSWORD ||
-    EPHEMERAL_FALLBACK_SECRET;
+    "";
+  const isProd = process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
+  if (isProd && !configured) {
+    throw new Error("CRITICAL: AUTH_SESSION_SECRET (or JWT_SECRET/SESSION_SECRET) must be configured in production.");
+  }
+  const baseSecret = configured || EPHEMERAL_FALLBACK_SECRET;
   return crypto
     .createHmac("sha256", "mse-admin-session-key-v2")
     .update(String(baseSecret))
     .digest();
 }
 
-/**
- * Creates a stateless HMAC-SHA256 signed admin session token.
- */
-export function createSignedAdminToken(user, ttlSeconds = 86400) {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const payloadObj = {
-    sub: String(user.email || "").toLowerCase(),
-    name: user.name || "Workshop Admin",
-    role: "admin",
-    iat: nowSec,
-    exp: nowSec + ttlSeconds
-  };
+function signPayload(payloadObj) {
   const encodedPayload = Buffer.from(JSON.stringify(payloadObj), "utf8").toString("base64url");
   const signature = crypto
     .createHmac("sha256", getSigningSecret())
@@ -49,10 +42,7 @@ export function createSignedAdminToken(user, ttlSeconds = 86400) {
   return `mse_v2.${encodedPayload}.${signature}`;
 }
 
-/**
- * Verifies an HMAC-SHA256 admin session token from Cookie or Authorization Bearer.
- */
-export function verifySignedAdminToken(token) {
+function verifyTokenRaw(token) {
   if (!token || typeof token !== "string") return null;
   const parts = token.split(".");
   if (parts.length !== 3 || parts[0] !== "mse_v2") return null;
@@ -74,21 +64,81 @@ export function verifySignedAdminToken(token) {
 
     const decoded = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8"));
     const nowSec = Math.floor(Date.now() / 1000);
-    if (!decoded || decoded.role !== "admin" || !decoded.sub || !decoded.exp || decoded.exp <= nowSec) {
+    if (!decoded || !decoded.sub || !decoded.exp || decoded.exp <= nowSec) {
       return null;
     }
-
-    return {
-      email: decoded.sub,
-      name: decoded.name || "Workshop Admin",
-      role: "admin"
-    };
+    if (decoded.jti && revokedJtis.has(decoded.jti)) {
+      return null;
+    }
+    return decoded;
   } catch {
     return null;
   }
 }
 
-export function extractAdminToken(req) {
+export function revokeSignedToken(token) {
+  const decoded = verifyTokenRaw(token);
+  if (decoded?.jti) {
+    revokedJtis.set(decoded.jti, (decoded.exp || 0) * 1000);
+  }
+}
+
+/**
+ * Creates a short-lived stateless HMAC-SHA256 signed admin session token.
+ */
+export function createSignedAdminToken(user, ttlSeconds = 3600) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  return signPayload({
+    jti: crypto.randomUUID(),
+    sub: String(user.email || "").toLowerCase(),
+    name: user.name || "Workshop Admin",
+    role: "admin",
+    iat: nowSec,
+    exp: nowSec + ttlSeconds
+  });
+}
+
+/**
+ * Creates a short-lived stateless HMAC-SHA256 signed customer session token.
+ */
+export function createSignedUserToken(user, ttlSeconds = 3600) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  return signPayload({
+    jti: crypto.randomUUID(),
+    uid: String(user.id || ""),
+    sub: String(user.email || "").toLowerCase(),
+    name: user.name || "Client",
+    role: user.role === "admin" ? "admin" : "customer",
+    iat: nowSec,
+    exp: nowSec + ttlSeconds
+  });
+}
+
+/**
+ * Verifies an HMAC-SHA256 admin session token from Cookie or Authorization Bearer.
+ */
+export function verifySignedAdminToken(token) {
+  const decoded = verifyTokenRaw(token);
+  if (!decoded || decoded.role !== "admin") return null;
+  return {
+    email: decoded.sub,
+    name: decoded.name || "Workshop Admin",
+    role: "admin"
+  };
+}
+
+export function verifySignedUserToken(token) {
+  const decoded = verifyTokenRaw(token);
+  if (!decoded) return null;
+  return {
+    id: decoded.uid || decoded.sub,
+    email: decoded.sub,
+    name: decoded.name || "Client",
+    role: decoded.role || "customer"
+  };
+}
+
+export function extractCookieToken(req, cookieName) {
   const cookieHeader = req.headers?.cookie || "";
   if (cookieHeader) {
     const cookies = cookieHeader.split(";");
@@ -96,12 +146,11 @@ export function extractAdminToken(req) {
       const idx = entry.indexOf("=");
       if (idx === -1) continue;
       const k = entry.slice(0, idx).trim();
-      if (k === "mse_admin_token") {
+      if (k === cookieName) {
         return decodeURIComponent(entry.slice(idx + 1).trim());
       }
     }
   }
-
   const authHeader = req.headers?.authorization || req.headers?.Authorization || "";
   if (authHeader.startsWith("Bearer ")) {
     return authHeader.slice(7).trim();
@@ -109,12 +158,23 @@ export function extractAdminToken(req) {
   return null;
 }
 
+export function extractAdminToken(req) {
+  return extractCookieToken(req, "mse_admin_token");
+}
+
 export function verifyAdminRequest(req) {
   const token = extractAdminToken(req);
   return verifySignedAdminToken(token);
 }
 
-export function setAdminSessionCookie(res, token, maxAgeSeconds = 86400) {
+export function verifyUserRequest(req) {
+  const userToken = extractCookieToken(req, "mse_user_token");
+  const user = verifySignedUserToken(userToken);
+  if (user) return user;
+  return verifyAdminRequest(req);
+}
+
+export function setAdminSessionCookie(res, token, maxAgeSeconds = 3600) {
   if (!res.setHeader) return;
   const isHttps = process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
   const secureFlag = isHttps ? "; Secure" : "";
@@ -199,7 +259,7 @@ export function applyProductionCors(req, res, methods = ["GET", "POST", "OPTIONS
   if (res.setHeader) {
     res.setHeader("Access-Control-Allow-Origin", allowOrigin);
     res.setHeader("Access-Control-Allow-Methods", methods.join(", "));
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, X-Request-Id");
     res.setHeader("Access-Control-Allow-Credentials", "true");
     res.setHeader("Vary", "Origin");
   }
@@ -322,9 +382,11 @@ export async function enforceRateLimit(req, res, options = {}) {
   const message =
     options.message || "Too many requests. Please try again later.";
 
-  const ip = getClientIp(req);
+  const subject = options.identifier
+    ? `acct:${String(options.identifier).trim().toLowerCase()}`
+    : getClientIp(req);
   const bucket = Math.floor(Date.now() / (windowSeconds * 1000));
-  const key = `rl:${prefix}:${ip}:${bucket}`;
+  const key = `rl:${prefix}:${subject}:${bucket}`;
 
   const result =
     (await incrementSharedKvStore(key, windowSeconds)) ||

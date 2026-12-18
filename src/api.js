@@ -1,16 +1,14 @@
 /**
  * @license
- * MY STICKERZ ENSEIGNE — API Handler & Security Endpoints
- * Integrates Rate Limiting, RBAC, Sanitization, and Secure Checkout
+ * MY STICKERZ ENSEIGNE — Express API Router
+ * Delegates core auth, checkout, webhook, orders, account, and admin endpoints
+ * to the single hardened serverless modules in /api/.
  */
 
+import crypto from "crypto";
 import {
-  adminUsers,
   customerUsers,
   hashPassword,
-  createSession,
-  getSession,
-  revokeSession,
   verifyPassword,
   strictFormRateLimiter,
   sanitizePayload,
@@ -18,36 +16,59 @@ import {
   detectXss,
   applySecurityHeaders,
   isExposedFile,
-  orderDatabase,
-  auditLogs,
   logSecurityEvent,
   runSecurityAudit,
   getAuthToken
 } from "./security.js";
+import {
+  createSignedUserToken,
+  revokeSignedToken,
+  extractCookieToken
+} from "../api/_lib/route-guard.js";
+import { getOrCreateRequestId, validateSchema, sendSafeError } from "../api/_lib/http.js";
+import { recordAuditEvent } from "../api/_lib/commerce.js";
 
-function parseJsonBody(req) {
+import checkoutProcessHandler from "../api/checkout/process.js";
+import checkoutWebhookHandler from "../api/checkout/webhook.js";
+import authLoginHandler from "../api/auth/login.js";
+import authLogoutHandler from "../api/auth/logout.js";
+import authMeHandler from "../api/auth/me.js";
+import adminOrdersHandler from "../api/admin/orders.js";
+import adminLogsHandler from "../api/admin/logs.js";
+import ordersHandler from "../api/orders/index.js";
+import accountHandler from "../api/account/index.js";
+
+function readRawRequestBody(req) {
   return new Promise((resolve) => {
-    if (req.body && typeof req.body === "object") {
-      return resolve(req.body);
-    }
-    let data = "";
+    if (Buffer.isBuffer(req.body)) return resolve(req.body);
+    if (typeof req.body === "string") return resolve(Buffer.from(req.body, "utf8"));
+    const chunks = [];
+    let totalBytes = 0;
     req.on("data", (chunk) => {
-      data += chunk;
-      // Protect against gigantic payloads (Max 2MB)
-      if (data.length > 2 * 1024 * 1024) {
+      const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+      totalBytes += buf.length;
+      if (totalBytes > 2 * 1024 * 1024) {
         req.destroy();
-        resolve(null);
+        return resolve(null);
       }
+      chunks.push(buf);
     });
-    req.on("end", () => {
-      try {
-        resolve(data ? JSON.parse(data) : {});
-      } catch {
-        resolve({});
-      }
-    });
-    req.on("error", () => resolve({}));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", () => resolve(null));
   });
+}
+
+async function parseJsonBody(req) {
+  if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
+    return req.body;
+  }
+  const raw = await readRawRequestBody(req);
+  if (!raw || raw.length === 0) return {};
+  try {
+    return JSON.parse(raw.toString("utf8"));
+  } catch {
+    return {};
+  }
 }
 
 function sendJson(res, statusCode, payload) {
@@ -57,14 +78,61 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
+function adaptExpressResponse(res) {
+  if (typeof res.status === "function" && typeof res.json === "function") {
+    return res;
+  }
+  res.status = (code) => {
+    res.statusCode = code;
+    return res;
+  };
+  res.json = (payload) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(payload));
+    return res;
+  };
+  return res;
+}
+
+function setCustomerSessionCookie(res, token, maxAgeSeconds = 3600) {
+  const isHttps = process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
+  const secureFlag = isHttps ? "; Secure" : "";
+  res.setHeader(
+    "Set-Cookie",
+    `mse_user_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}${secureFlag}`
+  );
+}
+
+function clearCustomerSessionCookie(res) {
+  const isHttps = process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
+  const secureFlag = isHttps ? "; Secure" : "";
+  res.setHeader(
+    "Set-Cookie",
+    `mse_user_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secureFlag}`
+  );
+}
+
+const CONTACT_SCHEMA = {
+  type: "object",
+  properties: {
+    name: { type: "string", required: true, minLength: 2, maxLength: 100 },
+    email: { type: "string", required: true, maxLength: 254, pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/ },
+    phone: { type: "string", maxLength: 40 },
+    subject: { type: "string", maxLength: 140 },
+    message: { type: "string", required: true, minLength: 5, maxLength: 3000 }
+  }
+};
+
 export async function handleApiRequest(req, res) {
+  const requestId = getOrCreateRequestId(req, res);
+  applySecurityHeaders(res);
+  adaptExpressResponse(res);
+
   const url = new URL(req.url, "http://localhost");
   const pathname = url.pathname;
   const method = req.method.toUpperCase();
 
-  const isGetOrHead = method === "GET" || method === "HEAD";
-
-  // 1. Guard against direct requests to sensitive/exposed files
+  // 1. Block exposed system files
   if (isExposedFile(pathname)) {
     logSecurityEvent("EXPOSED_FILE_ACCESS_BLOCKED", `Blocked direct request to ${pathname}`, "WARNING");
     res.statusCode = 403;
@@ -72,8 +140,19 @@ export async function handleApiRequest(req, res) {
     return res.end("403 Forbidden: Access to system configuration files is denied.");
   }
 
-  // 2. Health check
-  if (pathname === "/api/health" && isGetOrHead) {
+  // 2. Stripe Webhook MUST receive raw body before JSON parsing
+  if (pathname === "/api/checkout/webhook") {
+    req.body = await readRawRequestBody(req);
+    return checkoutWebhookHandler(req, res);
+  }
+
+  // Parse JSON body for mutation routes
+  if (method === "POST" || method === "PATCH" || method === "PUT") {
+    req.body = await parseJsonBody(req);
+  }
+
+  // 3. Health & Audit
+  if (pathname === "/api/health" && (method === "GET" || method === "HEAD")) {
     return sendJson(res, 200, {
       status: "healthy",
       timestamp: new Date().toISOString(),
@@ -82,98 +161,51 @@ export async function handleApiRequest(req, res) {
     });
   }
 
-  // 3. Public Security Audit endpoint
-  if (pathname === "/api/security/audit" && isGetOrHead) {
-    const auditReport = runSecurityAudit();
-    logSecurityEvent("SECURITY_AUDIT_RUN", "Full 12-point security audit executed", "INFO");
-    return sendJson(res, 200, auditReport);
+  if (pathname === "/api/security/audit" && (method === "GET" || method === "HEAD")) {
+    return sendJson(res, 200, runSecurityAudit());
   }
 
-  // 4. Admin Authentication: Login
-  if (pathname === "/api/auth/login" && method === "POST") {
-    return strictFormRateLimiter(req, res, async () => {
-      const body = await parseJsonBody(req);
-      const email = String(body.email || "").trim().toLowerCase();
-      const password = String(body.password || "");
+  // 4. Unified delegation to hardened serverless handlers
+  if (pathname === "/api/checkout/process") return checkoutProcessHandler(req, res);
+  if (pathname === "/api/auth/login") return authLoginHandler(req, res);
+  if (pathname === "/api/auth/logout") return authLogoutHandler(req, res);
+  if (pathname === "/api/auth/me") return authMeHandler(req, res);
+  if (pathname === "/api/admin/orders") return adminOrdersHandler(req, res);
+  if (pathname === "/api/admin/logs") return adminLogsHandler(req, res);
+  if (pathname === "/api/orders" || pathname.startsWith("/api/orders/")) return ordersHandler(req, res);
+  if (pathname === "/api/account") return accountHandler(req, res);
 
-      // Check for SQL injection attempts in email/username
-      if (detectSqlInjection(email)) {
-        logSecurityEvent("SQL_INJECTION_BLOCKED", `SQL injection detected in login attempt for: ${email}`, "CRITICAL");
-        return sendJson(res, 400, { error: "Security violation: Malicious characters detected in email." });
-      }
-
-      const user = adminUsers.find((u) => u.email === email);
-      if (!user || !user.passwordHash || !user.passwordSalt) {
-        if (!process.env.ADMIN_PASSWORD) {
-          return sendJson(res, 503, { error: "Admin authentication not configured. Set ADMIN_PASSWORD in environment." });
-        }
-        logSecurityEvent("AUTH_FAIL", `Unknown admin email attempted: ${email}`, "WARNING");
-        return sendJson(res, 401, { error: "Invalid email or password" });
-      }
-
-      const isValid = verifyPassword(password, user.passwordHash, user.passwordSalt);
-      if (!isValid) {
-        logSecurityEvent("AUTH_FAIL", `Failed password verification for: ${email}`, "WARNING");
-        return sendJson(res, 401, { error: "Invalid email or password" });
-      }
-
-      const ip = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "";
-      const session = createSession(user, ip);
-      logSecurityEvent("AUTH_SUCCESS", `Admin user ${user.email} authenticated successfully`, "INFO");
-
-      res.setHeader("Set-Cookie", `mse_admin_token=${encodeURIComponent(session.token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400`);
-      return sendJson(res, 200, {
-        success: true,
-        user: { id: user.id, email: user.email, name: user.name, role: user.role }
-      });
-    });
-  }
-
-  // 5. Admin Authentication: Logout
-  if (pathname === "/api/auth/logout" && method === "POST") {
-    const token = getAuthToken(req);
-    revokeSession(token);
-    res.setHeader("Set-Cookie", `mse_admin_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
-    return sendJson(res, 200, { success: true, message: "Logged out successfully" });
-  }
-
-  // 5b. Customer Sign Up
+  // 5. Customer Auth (Signup / Login / Logout / Forgot Password)
   if (pathname === "/api/auth/customer/signup" && method === "POST") {
     return strictFormRateLimiter(req, res, async () => {
-      const body = await parseJsonBody(req);
+      const body = req.body || {};
       const email = String(body.email || "").trim().toLowerCase();
       const password = String(body.password || "");
       const fullName = String(body.fullName || "").trim();
       const phone = String(body.phone || "").trim();
 
       if (!fullName || fullName.length < 2) {
-        return sendJson(res, 400, { error: "Full name must be at least 2 characters." });
+        return sendSafeError(res, 400, "Full name must be at least 2 characters.", requestId);
       }
-
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || detectSqlInjection(email)) {
-        return sendJson(res, 400, { error: "Please provide a valid email address." });
+        return sendSafeError(res, 400, "Please provide a valid email address.", requestId);
       }
-
-      // Password rules: min 8, uppercase, number, special char
       if (
-        password.length < 8 ||
+        password.length < 10 ||
         !/[A-Z]/.test(password) ||
         !/[0-9]/.test(password) ||
         !/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/.test(password)
       ) {
-        return sendJson(res, 400, {
-          error: "Password must be at least 8 characters and include 1 uppercase letter, 1 number, and 1 special symbol."
-        });
+        return sendSafeError(res, 400, "Password must be at least 10 characters and include 1 uppercase letter, 1 number, and 1 special symbol.", requestId);
       }
 
-      const existing = customerUsers.find((u) => u.email === email);
-      if (existing) {
-        return sendJson(res, 409, { error: "This email address is already registered. Please sign in." });
+      if (customerUsers.find((u) => u.email === email)) {
+        return sendSafeError(res, 409, "This email address is already registered. Please sign in.", requestId);
       }
 
       const { hash, salt } = hashPassword(password);
       const newCustomer = {
-        id: "cust-" + Date.now().toString(36),
+        id: "cust-" + crypto.randomUUID().slice(0, 12),
         email,
         name: fullName,
         phone,
@@ -184,182 +216,73 @@ export async function handleApiRequest(req, res) {
       };
       customerUsers.push(newCustomer);
 
-      const ip = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "";
-      const session = createSession(newCustomer, ip, 30 * 24 * 60 * 60 * 1000);
-      logSecurityEvent("CUSTOMER_SIGNUP", `New customer registered: ${email}`, "INFO");
+      const token = createSignedUserToken(newCustomer, 3600);
+      setCustomerSessionCookie(res, token, 3600);
+      recordAuditEvent("CUSTOMER_SIGNUP", email, {}, "INFO", requestId);
 
       return sendJson(res, 201, {
         success: true,
         message: "Account created successfully!",
-        user: { id: newCustomer.id, email: newCustomer.email, fullName: newCustomer.name, phone: newCustomer.phone, role: newCustomer.role },
-        session
+        user: { id: newCustomer.id, email: newCustomer.email, fullName: newCustomer.name, phone: newCustomer.phone, role: newCustomer.role }
       });
     });
   }
 
-  // 5c. Customer Log In
   if (pathname === "/api/auth/customer/login" && method === "POST") {
     return strictFormRateLimiter(req, res, async () => {
-      const body = await parseJsonBody(req);
+      const body = req.body || {};
       const email = String(body.email || "").trim().toLowerCase();
       const password = String(body.password || "");
-      const rememberMe = Boolean(body.rememberMe);
 
       if (detectSqlInjection(email)) {
-        logSecurityEvent("SQL_INJECTION_BLOCKED", `Malicious login attempt for: ${email}`, "CRITICAL");
-        return sendJson(res, 400, { error: "Invalid credentials format." });
+        recordAuditEvent("SQL_INJECTION_BLOCKED", email, { route: "/api/auth/customer/login" }, "CRITICAL", requestId);
+        return sendSafeError(res, 400, "Invalid credentials format.", requestId);
       }
 
       const customer = customerUsers.find((u) => u.email === email);
-      if (!customer) {
-        logSecurityEvent("CUSTOMER_AUTH_FAIL", `Unknown customer login attempt: ${email}`, "WARNING");
-        return sendJson(res, 401, { error: "Invalid email or password." });
+      if (!customer || !verifyPassword(password, customer.passwordHash, customer.passwordSalt)) {
+        recordAuditEvent("CUSTOMER_AUTH_FAIL", email, {}, "WARNING", requestId);
+        return sendSafeError(res, 401, "Invalid email or password.", requestId);
       }
 
-      const isValid = verifyPassword(password, customer.passwordHash, customer.passwordSalt);
-      if (!isValid) {
-        logSecurityEvent("CUSTOMER_AUTH_FAIL", `Invalid password for customer: ${email}`, "WARNING");
-        return sendJson(res, 401, { error: "Invalid email or password." });
-      }
-
-      const ip = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "";
-      const duration = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
-      const session = createSession(customer, ip, duration);
-      logSecurityEvent("CUSTOMER_AUTH_SUCCESS", `Customer ${customer.email} signed in`, "INFO");
+      const token = createSignedUserToken(customer, 3600);
+      setCustomerSessionCookie(res, token, 3600);
+      recordAuditEvent("CUSTOMER_AUTH_SUCCESS", email, {}, "INFO", requestId);
 
       return sendJson(res, 200, {
         success: true,
-        user: { id: customer.id, email: customer.email, fullName: customer.name, phone: customer.phone, role: customer.role },
-        session
+        user: { id: customer.id, email: customer.email, fullName: customer.name, phone: customer.phone, role: customer.role }
       });
     });
   }
 
-  // 5d. Customer OAuth Handler (Disabled in production unless verified via Supabase OAuth)
-  if (pathname === "/api/auth/customer/oauth" && method === "POST") {
-    return strictFormRateLimiter(req, res, async () => {
-      if (process.env.ALLOW_DEV_MOCK_OAUTH !== "true" || process.env.NODE_ENV === "production") {
-        return sendJson(res, 403, { error: "Direct mock OAuth disabled. Use Supabase OAuth authentication." });
-      }
-      const body = await parseJsonBody(req);
-      const provider = String(body.provider || "google").toLowerCase();
-      const mockEmail = `client.${provider}@mystickerzenseigne.com`;
-
-      let customer = customerUsers.find((u) => u.email === mockEmail);
-      if (!customer) {
-        customer = {
-          id: `cust-oauth-${provider}-${Date.now().toString(36)}`,
-          email: mockEmail,
-          name: `${provider.charAt(0).toUpperCase() + provider.slice(1)} Verified Client`,
-          role: "customer",
-          phone: "",
-          createdAt: new Date().toISOString()
-        };
-        customerUsers.push(customer);
-      }
-
-      const ip = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "";
-      const session = createSession(customer, ip, 30 * 24 * 60 * 60 * 1000);
-      logSecurityEvent("OAUTH_AUTH_SUCCESS", `Customer logged in via ${provider}: ${customer.email}`, "INFO");
-
-      return sendJson(res, 200, {
-        success: true,
-        user: { id: customer.id, email: customer.email, fullName: customer.name, role: customer.role },
-        session
-      });
-    });
-  }
-
-  // 5e. Customer Forgot Password
-  if (pathname === "/api/auth/customer/forgot-password" && method === "POST") {
-    return strictFormRateLimiter(req, res, async () => {
-      const body = await parseJsonBody(req);
-      const email = String(body.email || "").trim().toLowerCase();
-      logSecurityEvent("PASSWORD_RESET_DISPATCH", `Password reset requested for: ${email}`, "INFO");
-      return sendJson(res, 200, {
-        success: true,
-        message: `If an account exists for ${email}, recovery instructions have been sent.`
-      });
-    });
-  }
-
-  // 5f. Customer Logout
   if (pathname === "/api/auth/customer/logout" && method === "POST") {
-    const token = getAuthToken(req);
-    revokeSession(token);
+    const token = extractCookieToken(req, "mse_user_token") || getAuthToken(req);
+    if (token) revokeSignedToken(token);
+    clearCustomerSessionCookie(res);
+    recordAuditEvent("CUSTOMER_LOGOUT", "customer", {}, "INFO", requestId);
     return sendJson(res, 200, { success: true, message: "Logged out successfully" });
   }
 
-  // 6. Current User Session Check
-  if (pathname === "/api/auth/me" && method === "GET") {
-    return strictFormRateLimiter(req, res, () => {
-      const token = getAuthToken(req);
-      const session = getSession(token);
-      if (!session) {
-        return sendJson(res, 401, { authenticated: false });
-      }
-      return sendJson(res, 200, { authenticated: true, session });
-    });
+  if (pathname === "/api/auth/customer/forgot-password" && method === "POST") {
+    req.body = { ...(req.body || {}), action: "request_reset" };
+    return accountHandler(req, res);
   }
 
-  // 7. Protected Admin Orders Endpoint
-  if (pathname === "/api/admin/orders" && method === "GET") {
-    return strictFormRateLimiter(req, res, () => {
-      const token = getAuthToken(req);
-      const session = getSession(token);
-      if (!session || session.role !== "admin") {
-        logSecurityEvent("UNAUTHORIZED_ADMIN_ACCESS", `Unauthorized attempt to fetch admin orders from IP: ${req.socket?.remoteAddress}`, "WARNING");
-        return sendJson(res, 401, { error: "Admin authorization required" });
-      }
-      return sendJson(res, 200, { orders: orderDatabase, total: orderDatabase.length });
-    });
-  }
-
-  // 8. Protected Admin Update Order Status
-  if (pathname.startsWith("/api/admin/orders/") && pathname.endsWith("/status") && method === "POST") {
-    return strictFormRateLimiter(req, res, async () => {
-      const token = getAuthToken(req);
-      const session = getSession(token);
-      if (!session || session.role !== "admin") {
-        return sendJson(res, 401, { error: "Admin authorization required" });
-      }
-      const orderNum = pathname.split("/")[4];
-      const body = await parseJsonBody(req);
-      const order = orderDatabase.find((o) => o.orderNumber === orderNum);
-      if (!order) {
-        return sendJson(res, 404, { error: "Order not found" });
-      }
-      order.status = sanitizePayload(body.status) || order.status;
-      logSecurityEvent("ORDER_STATUS_UPDATE", `Order ${orderNum} status changed to ${order.status}`, "INFO");
-      return sendJson(res, 200, { success: true, order });
-    });
-  }
-
-  // 9. Protected Admin Audit Logs Endpoint
-  if (pathname === "/api/admin/logs" && method === "GET") {
-    return strictFormRateLimiter(req, res, () => {
-      const token = getAuthToken(req);
-      const session = getSession(token);
-      if (!session || session.role !== "admin") {
-        return sendJson(res, 401, { error: "Admin authorization required" });
-      }
-      return sendJson(res, 200, { logs: auditLogs });
-    });
-  }
-
-  // 10. Contact Form with Sanitization & Anti-Injection
+  // 6. Contact Form with Schema Validation & Anti-Injection
   if (pathname === "/api/contact" && method === "POST") {
     return strictFormRateLimiter(req, res, async () => {
-      const rawBody = await parseJsonBody(req);
-      const cleanBody = sanitizePayload(rawBody);
-
-      // Verify no malicious injection payloads
+      const rawBody = req.body || {};
       if (detectSqlInjection(JSON.stringify(rawBody)) || detectXss(JSON.stringify(rawBody))) {
-        logSecurityEvent("MALICIOUS_INPUT_BLOCKED", "SQL or XSS payload blocked on /api/contact", "CRITICAL");
-        return sendJson(res, 400, { error: "Security Alert: Form contains potentially malicious characters." });
+        recordAuditEvent("MALICIOUS_INPUT_BLOCKED", "anonymous", { route: "/api/contact" }, "CRITICAL", requestId);
+        return sendSafeError(res, 400, "Security Alert: Form contains potentially malicious characters.", requestId);
       }
-
-      logSecurityEvent("CONTACT_RECEIVED", `Message received from ${cleanBody.email || "client"}`, "INFO");
+      const validation = validateSchema(rawBody, CONTACT_SCHEMA, "contact");
+      if (!validation.valid) {
+        return sendSafeError(res, 400, validation.errors[0] || "Invalid contact submission.", requestId);
+      }
+      const cleanBody = sanitizePayload(validation.value);
+      recordAuditEvent("CONTACT_RECEIVED", cleanBody.email, {}, "INFO", requestId);
       return sendJson(res, 200, {
         success: true,
         message: "Your message has been securely submitted. Our workshop will reply shortly."
@@ -367,198 +290,17 @@ export async function handleApiRequest(req, res) {
     });
   }
 
-  // 11. Newsletter Subscription
+  // 7. Newsletter Subscription
   if (pathname === "/api/newsletter" && method === "POST") {
     return strictFormRateLimiter(req, res, async () => {
-      const rawBody = await parseJsonBody(req);
-      const email = sanitizePayload(rawBody.email);
-      if (!email || !email.includes("@")) {
-        return sendJson(res, 400, { error: "Invalid email address" });
+      const email = String(req.body?.email || "").trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return sendSafeError(res, 400, "Invalid email address", requestId);
       }
-      logSecurityEvent("NEWSLETTER_SUBSCRIPTION", `Subscribed: ${email}`, "INFO");
+      recordAuditEvent("NEWSLETTER_SUBSCRIPTION", email, {}, "INFO", requestId);
       return sendJson(res, 200, { success: true, message: "Subscribed successfully!" });
     });
   }
 
-  // 12. Checkout Order Processing with Stripe PaymentIntent Integration & Diagnostics
-  if (pathname === "/api/checkout/process" && method === "POST") {
-    return strictFormRateLimiter(req, res, async () => {
-      const rawOrder = await parseJsonBody(req);
-      const order = sanitizePayload(rawOrder);
-      const { action, paymentMethodId, paymentIntentId, stripeToken, payment, total, items } = rawOrder;
-      const stripeKey = process.env.STRIPE_SECRET_KEY;
-
-      // 3D Secure verification step after handleNextAction
-      if (action === "verify_intent") {
-        if (!stripeKey || !paymentIntentId) {
-          return sendJson(res, 400, { success: false, error: "Missing PaymentIntent verification details." });
-        }
-        try {
-          const { default: Stripe } = await import("stripe");
-          const stripe = new Stripe(stripeKey);
-          const intent = await stripe.paymentIntents.retrieve(String(paymentIntentId));
-          if (intent.status === "succeeded") {
-            return sendJson(res, 200, {
-              success: true,
-              orderNumber: intent.metadata?.orderNumber || ("ORD-" + Date.now().toString(36).toUpperCase()),
-              paymentIntentId: intent.id,
-              chargeId: intent.latest_charge,
-              redirectUrl: "success.html"
-            });
-          }
-          return sendJson(res, 402, {
-            success: false,
-            error: `3D Secure authentication incomplete (${intent.status}). Please retry.`,
-            redirectUrl: "payment-failed.html"
-          });
-        } catch (verifyErr) {
-          logSecurityEvent("STRIPE_3DS_ERROR", verifyErr.message, "WARNING");
-          return sendJson(res, 402, {
-            success: false,
-            error: verifyErr.message || "Payment verification failed.",
-            redirectUrl: "payment-failed.html"
-          });
-        }
-      }
-
-      // Server-side price integrity check (always authoritative)
-      let computedSubtotal = 0;
-      if (!Array.isArray(items) || items.length === 0 || items.length > 50) {
-        return sendJson(res, 400, { success: false, stayOnPage: true, error: "Cart is empty or invalid." });
-      }
-      for (const it of items) {
-        const qty = Math.min(1000, Math.max(1, parseInt(it?.quantity || 1, 10) || 1));
-        const p = Math.max(10, Number(it?.price) || 0);
-        computedSubtotal += p * qty;
-      }
-      const computedShipping = computedSubtotal > 0 ? 10 : 0;
-      const verifiedTotal = Number(((computedSubtotal + computedShipping) * 1.20).toFixed(2));
-      const clientTotal = Number(total || 0);
-      if (clientTotal > 0 && (verifiedTotal - clientTotal) > 1.00) {
-        logSecurityEvent("PRICE_MISMATCH", `Client total €${clientTotal} < verified €${verifiedTotal}`, "WARNING");
-        return sendJson(res, 400, {
-          success: false,
-          stayOnPage: true,
-          error: "Price verification failed. Please refresh and try again."
-        });
-      }
-      const finalTotal = verifiedTotal;
-
-      const orderNum = order.orderNumber || "ORD-" + Date.now().toString(36).toUpperCase();
-
-      // PayPal Test Mode falls straight through to orderDatabase recording when active; no Stripe charge attempted
-      // Real Stripe PaymentIntent Processing (if STRIPE_SECRET_KEY is defined in environment)
-      if (stripeKey && payment === "card") {
-        if (!paymentMethodId && !stripeToken) {
-          return sendJson(res, 400, {
-            success: false,
-            stayOnPage: true,
-            error: "Missing encrypted payment token from Stripe."
-          });
-        }
-        try {
-          const { default: Stripe } = await import("stripe");
-          const stripe = new Stripe(stripeKey);
-          const amountInCents = Math.round(finalTotal * 100);
-
-          const intentParams = {
-            amount: amountInCents > 50 ? amountInCents : 100,
-            currency: "eur",
-            payment_method_types: ["card"],
-            confirm: true,
-            description: `Commande ${orderNum} — Atelier MY STICKERZ ENSEIGNE`,
-            receipt_email: order.customer?.email
-          };
-          if (paymentMethodId) {
-            intentParams.payment_method = String(paymentMethodId);
-          } else if (stripeToken) {
-            intentParams.payment_method_data = { type: "card", card: { token: String(stripeToken) } };
-          }
-
-          const paymentIntent = await stripe.paymentIntents.create(intentParams);
-
-          if (paymentIntent.status === "requires_action" || paymentIntent.status === "requires_confirmation") {
-            return sendJson(res, 200, {
-              success: false,
-              requiresAction: true,
-              clientSecret: paymentIntent.client_secret,
-              paymentIntentId: paymentIntent.id,
-              orderNumber: orderNum
-            });
-          }
-
-          if (paymentIntent.status !== "succeeded") {
-            logSecurityEvent("STRIPE_DECLINE", `Card declined for ${order.customer?.email}`, "WARNING");
-            return sendJson(res, 402, {
-              success: false,
-              error: "Payment could not be completed by your bank. Please verify or try another card.",
-              redirectUrl: "payment-failed.html"
-            });
-          }
-        } catch (stripeErr) {
-          logSecurityEvent("STRIPE_ERROR", stripeErr.message, "WARNING");
-          return sendJson(res, 402, {
-            success: false,
-            error: stripeErr.message || "Payment authorization declined.",
-            redirectUrl: "payment-failed.html"
-          });
-        }
-      } else if (!stripeKey && payment === "card" && process.env.NODE_ENV === "production") {
-        return sendJson(res, 503, {
-          success: false,
-          stayOnPage: true,
-          paymentNotConfigured: true,
-          error: "Online card checkout is pending Stripe activation. Please select 'Direct Workshop Order (WhatsApp)'."
-        });
-      }
-
-      // Check card number or simulator trigger for failure testing in dev
-      const rawCard = String(rawOrder.cardNumber || "").replace(/\s+/g, "");
-      const isFailedTrigger =
-        rawCard === "4000000000000002" ||
-        rawCard.endsWith("0002") ||
-        rawOrder.simulateFailure === true ||
-        rawOrder.paymentStatus === "fail";
-
-      if (isFailedTrigger) {
-        logSecurityEvent("PAYMENT_FAILED_SIMULATED", `Payment declined for order from ${order.customer?.email || "customer"}`, "WARNING");
-        return sendJson(res, 402, {
-          success: false,
-          error: "Payment Authorization Failed: Your bank declined the transaction. Check card details or use alternative payment.",
-          reason: "INSUFFICIENT_FUNDS_OR_CARD_DECLINED",
-          redirectUrl: "payment-failed.html"
-        });
-      }
-
-      // Valid order recorded securely
-      const newOrder = {
-        orderNumber: orderNum,
-        customer: order.customer || {},
-        items: order.items || [],
-        subtotal: computedSubtotal,
-        shipping: computedShipping,
-        total: finalTotal,
-        payment: order.payment || "card",
-        status: "Pending BAT",
-        date: new Date().toISOString()
-      };
-
-      orderDatabase.unshift(newOrder);
-      logSecurityEvent("ORDER_PLACED", `New order recorded: ${orderNum} (${formatCurrency(newOrder.total)})`, "INFO");
-
-      return sendJson(res, 200, {
-        success: true,
-        orderNumber: orderNum,
-        verifiedTotal: finalTotal,
-        redirectUrl: "success.html"
-      });
-    });
-  }
-
-  // Default: Not Found
-  return sendJson(res, 404, { error: "API endpoint not found" });
-}
-
-function formatCurrency(num) {
-  return "€" + Number(num || 0).toFixed(2);
+  return sendSafeError(res, 404, "API endpoint not found", requestId);
 }

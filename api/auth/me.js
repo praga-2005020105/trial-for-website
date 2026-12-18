@@ -4,15 +4,18 @@
  */
 
 import { applyProductionCors, enforceRateLimit, verifyAdminRequest } from "../_lib/route-guard.js";
+import { getOrCreateRequestId, sendSafeError } from "../_lib/http.js";
 
 export default async function handler(req, res) {
+  const requestId = getOrCreateRequestId(req, res);
+
   if (applyProductionCors(req, res, ["GET", "OPTIONS"])) {
     return;
   }
 
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
-    return res.status(405).json({ success: false, error: "Method not allowed. Use GET." });
+    return sendSafeError(res, 405, "Method not allowed. Use GET.", requestId);
   }
 
   const rate = await enforceRateLimit(req, res, {
@@ -30,6 +33,10 @@ export default async function handler(req, res) {
 
   return res.status(200).json({
     authenticated: true,
-    session
+    session: {
+      email: session.email,
+      name: session.name,
+      role: session.role
+    }
   });
 }

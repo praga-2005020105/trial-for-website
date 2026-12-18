@@ -1,83 +1,57 @@
 /**
  * MY STICKERZ ENSEIGNE — Protected Serverless Admin Orders Endpoint
  * Endpoint: GET / PATCH /api/admin/orders
- * Returns or updates workshop orders only for cryptographically verified admins.
  */
 
 import { applyProductionCors, enforceRateLimit, verifyAdminRequest } from "../_lib/route-guard.js";
+import { getOrCreateRequestId, validateSchema, sendSafeError, fetchWithTimeoutRetry } from "../_lib/http.js";
+import {
+  listAllOrders,
+  getOrderRecord,
+  updateOrderFulfillmentState,
+  recordAuditEvent
+} from "../_lib/commerce.js";
 
-const SUPABASE_URL = process.env.VITE_SUPABASE_URL || "https://oeombbuhpjawwfcseftm.supabase.co";
-const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_vh7pw-l0HCPpiM18kdNvIg_GijEkR_d";
-
-const VALID_ORDER_STATUSES = new Set([
-  "Pending BAT",
-  "BAT Validated",
-  "Production",
-  "Shipped",
-  "Delivered"
-]);
-
-async function getAdminSupabaseHeaders(extra = {}) {
-  const secretKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-  if (secretKey) {
-    // New Supabase `sb_secret_...` keys must go in `apikey` (not Authorization Bearer)
-    if (secretKey.startsWith("sb_secret_")) {
-      return {
-        apikey: secretKey,
-        ...extra
-      };
+const PATCH_ORDER_SCHEMA = {
+  type: "object",
+  properties: {
+    orderNumber: { type: "string", required: true, minLength: 3, maxLength: 64 },
+    status: {
+      type: "string",
+      required: true,
+      enum: ["Pending BAT", "BAT Validated", "Production", "Shipped", "Delivered", "Cancelled", "Refunded"]
     }
-    // Legacy `service_role` JWT key (`eyJ...`)
-    return {
-      apikey: SUPABASE_KEY,
-      Authorization: `Bearer ${secretKey}`,
-      ...extra
-    };
   }
+};
 
-  const adminEmail = process.env.ADMIN_EMAIL || "mystickerz75@gmail.com";
-  const adminPassword = process.env.ADMIN_PASSWORD || "";
-  if (adminEmail && adminPassword) {
-    try {
-      const authRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-        method: "POST",
-        headers: {
-          apikey: SUPABASE_KEY,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          email: adminEmail,
-          password: adminPassword
-        })
-      });
-      if (authRes.ok) {
-        const data = await authRes.json();
-        if (data && data.access_token) {
-          return {
-            apikey: SUPABASE_KEY,
-            Authorization: `Bearer ${data.access_token}`,
-            ...extra
-          };
-        }
-      }
-    } catch (e) {
-      console.warn("[ADMIN ORDERS] Supabase admin auth warning:", e.message);
-    }
+function getSupabaseConfig() {
+  const url = (process.env.VITE_SUPABASE_URL || "").replace(/\/+$/, "");
+  const anonKey = process.env.VITE_SUPABASE_ANON_KEY || "";
+  const secretKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  return { url, anonKey, secretKey };
+}
+
+function getAdminSupabaseHeaders(secretKey, anonKey, extra = {}) {
+  if (secretKey.startsWith("sb_secret_")) {
+    return { apikey: secretKey, ...extra };
   }
   return {
-    apikey: SUPABASE_KEY,
+    apikey: anonKey || secretKey,
+    Authorization: `Bearer ${secretKey}`,
     ...extra
   };
 }
 
 export default async function handler(req, res) {
+  const requestId = getOrCreateRequestId(req, res);
+
   if (applyProductionCors(req, res, ["GET", "PATCH", "OPTIONS"])) {
     return;
   }
 
   if (req.method !== "GET" && req.method !== "PATCH") {
     res.setHeader("Allow", "GET, PATCH");
-    return res.status(405).json({ success: false, error: "Method not allowed. Use GET or PATCH." });
+    return sendSafeError(res, 405, "Method not allowed. Use GET or PATCH.", requestId);
   }
 
   const rate = await enforceRateLimit(req, res, {
@@ -90,59 +64,72 @@ export default async function handler(req, res) {
 
   const adminSession = verifyAdminRequest(req);
   if (!adminSession) {
-    return res.status(401).json({ success: false, error: "Admin authorization required." });
+    recordAuditEvent("UNAUTHORIZED_ADMIN_ACCESS", "anonymous", { route: "/api/admin/orders" }, "WARNING", requestId);
+    return sendSafeError(res, 401, "Admin authorization required.", requestId);
   }
+
+  const { url: sbUrl, anonKey, secretKey } = getSupabaseConfig();
 
   try {
     if (req.method === "PATCH") {
-      const { orderNumber, status } = req.body || {};
-      const cleanOrderNumber = String(orderNumber || "").trim();
-      const cleanStatus = String(status || "").trim();
-
-      if (!cleanOrderNumber || !VALID_ORDER_STATUSES.has(cleanStatus)) {
-        return res.status(400).json({ success: false, error: "Invalid orderNumber or status value." });
+      const validation = validateSchema(req.body || {}, PATCH_ORDER_SCHEMA, "adminOrderPatch");
+      if (!validation.valid) {
+        return sendSafeError(res, 400, validation.errors[0] || "Invalid orderNumber or status value.", requestId);
       }
 
-      const headers = await getAdminSupabaseHeaders({
-        "Content-Type": "application/json",
-        Prefer: "return=minimal"
-      });
+      const { orderNumber, status } = validation.value;
 
-      const patchRes = await fetch(
-        `${SUPABASE_URL}/rest/v1/orders?order_number=eq.${encodeURIComponent(cleanOrderNumber)}`,
-        {
-          method: "PATCH",
-          headers,
-          body: JSON.stringify({ status: cleanStatus })
+      // Enforce explicit state machine transition when order is tracked in memory store
+      const localOrder = getOrderRecord(orderNumber);
+      if (localOrder) {
+        const transition = updateOrderFulfillmentState(orderNumber, status);
+        if (!transition.updated) {
+          return sendSafeError(res, 409, `Invalid order status transition (${localOrder.status} -> ${status}).`, requestId);
         }
-      );
-
-      if (!patchRes.ok) {
-        return res.status(patchRes.status).json({
-          success: false,
-          error: "Could not update order status in cloud database."
-        });
       }
 
-      return res.status(200).json({ success: true, orderNumber: cleanOrderNumber, status: cleanStatus });
+      if (sbUrl && secretKey) {
+        const headers = getAdminSupabaseHeaders(secretKey, anonKey, {
+          "Content-Type": "application/json",
+          Prefer: "return=minimal"
+        });
+        const patchRes = await fetchWithTimeoutRetry(
+          `${sbUrl}/rest/v1/orders?order_number=eq.${encodeURIComponent(orderNumber)}`,
+          {
+            method: "PATCH",
+            headers,
+            body: JSON.stringify({ status })
+          },
+          { timeoutMs: 5000, retries: 2 }
+        );
+
+        if (!patchRes.ok) {
+          return sendSafeError(res, 502, "Could not update order status in cloud database.", requestId);
+        }
+      }
+
+      recordAuditEvent("ADMIN_ORDER_STATUS_UPDATED", adminSession.email, { orderNumber, status }, "INFO", requestId);
+      return res.status(200).json({ success: true, orderNumber, status });
     }
 
-    const headers = await getAdminSupabaseHeaders();
-    const sbRes = await fetch(`${SUPABASE_URL}/rest/v1/orders?select=*&order=created_at.desc`, {
-      method: "GET",
-      headers
-    });
-
-    if (sbRes.ok) {
-      const orders = await sbRes.json();
-      return res.status(200).json({ success: true, orders: Array.isArray(orders) ? orders : [] });
+    if (sbUrl && secretKey) {
+      const headers = getAdminSupabaseHeaders(secretKey, anonKey);
+      const sbRes = await fetchWithTimeoutRetry(
+        `${sbUrl}/rest/v1/orders?select=*&order=created_at.desc`,
+        { method: "GET", headers },
+        { timeoutMs: 5000, retries: 1 }
+      );
+      if (sbRes.ok) {
+        const orders = await sbRes.json();
+        return res.status(200).json({ success: true, orders: Array.isArray(orders) ? orders : [] });
+      }
+      recordAuditEvent("ADMIN_ORDERS_FETCH_FAILED", adminSession.email, { status: sbRes.status }, "ERROR", requestId);
+      return res.status(200).json({ success: true, orders: listAllOrders() });
     }
 
-    const errText = await sbRes.text();
-    console.error("[ADMIN ORDERS FETCH ERROR]", sbRes.status, errText);
-    return res.status(200).json({ success: true, orders: [] });
+    return res.status(200).json({ success: true, orders: listAllOrders() });
   } catch (err) {
-    console.error("[ADMIN ORDERS API ERROR]:", err.message);
-    return res.status(500).json({ success: false, error: "Internal error processing admin orders." });
+    recordAuditEvent("ADMIN_ORDERS_ERROR", adminSession.email, { message: err.message }, "ERROR", requestId);
+    return sendSafeError(res, 500, "Internal error processing admin orders.", requestId);
   }
 }
