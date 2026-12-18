@@ -5349,6 +5349,86 @@ function initMainApp() {
             card.classList.add("mse-content-enter");
             card.style.animationDelay = `${Math.min(idx * 25, 220)}ms`;
         });
+
+        // 4. Sticky Mobile Buy Bar on product.html when Add-to-Cart scrolls out of view
+        if (productAddToCart && productPriceDisplay && !document.getElementById("mobileStickyBuyBar")) {
+            const stickyBar = document.createElement("div");
+            stickyBar.id = "mobileStickyBuyBar";
+            stickyBar.className = "mse-sticky-buy-bar";
+            const prodTitle = (selectedProduct && (isFr ? (selectedProduct.nameFr || selectedProduct.name) : selectedProduct.name)) || document.title;
+            stickyBar.innerHTML = `
+                <div class="mse-sticky-buy-info">
+                    <span class="mse-sticky-buy-title">${escapeHtml(prodTitle)}</span>
+                    <span class="mse-sticky-buy-price" id="mobileStickyPrice">${escapeHtml(productPriceDisplay.textContent)}</span>
+                </div>
+                <button type="button" class="mse-sticky-buy-btn" id="mobileStickyAddBtn">
+                    ${isFr ? "Ajouter au panier" : "Add to Cart"}
+                </button>
+            `;
+            document.body.appendChild(stickyBar);
+
+            const stickyPriceEl = document.getElementById("mobileStickyPrice");
+            const stickyAddBtn = document.getElementById("mobileStickyAddBtn");
+            if (stickyAddBtn) {
+                stickyAddBtn.addEventListener("click", () => productAddToCart.click());
+            }
+            if (typeof MutationObserver === "function" && stickyPriceEl) {
+                const priceObs = new MutationObserver(() => {
+                    stickyPriceEl.textContent = productPriceDisplay.textContent;
+                });
+                priceObs.observe(productPriceDisplay, { childList: true, characterData: true, subtree: true });
+            }
+            if (typeof IntersectionObserver === "function") {
+                const btnObs = new IntersectionObserver((entries) => {
+                    entries.forEach((entry) => {
+                        stickyBar.classList.toggle("is-visible", !entry.isIntersecting);
+                    });
+                }, { threshold: 0.1 });
+                btnObs.observe(productAddToCart);
+            }
+        }
+
+        // 5. Recently Viewed persistence & strip (product.html & products.html)
+        try {
+            let recent = JSON.parse(localStorage.getItem("mseRecentlyViewed") || "[]");
+            if (!Array.isArray(recent)) recent = [];
+            if (selectedProduct && selectedProduct.id && document.querySelector(".product-customizer-grid")) {
+                const entry = {
+                    id: String(selectedProduct.id),
+                    name: String(selectedProduct.name || ""),
+                    nameFr: String(selectedProduct.nameFr || selectedProduct.name || ""),
+                    price: Number(selectedProduct.price) || 0,
+                    image: String(selectedProduct.image || "images/company-logo.jpeg")
+                };
+                recent = [entry, ...recent.filter((r) => String(r.id) !== entry.id)].slice(0, 6);
+                localStorage.setItem("mseRecentlyViewed", JSON.stringify(recent));
+            }
+            const hostMain = document.querySelector(".product-customizer-grid") || document.querySelector("#productsGrid")?.closest("main");
+            const currentId = selectedProduct ? String(selectedProduct.id) : "";
+            const displayItems = recent.filter((r) => String(r.id) !== currentId).slice(0, 4);
+            if (hostMain && displayItems.length > 0 && !document.getElementById("recentlyViewedSection")) {
+                const section = document.createElement("section");
+                section.id = "recentlyViewedSection";
+                section.className = "mse-recently-viewed";
+                section.innerHTML = `
+                    <div class="mse-recently-viewed-head">
+                        <h2>${isFr ? "Récemment consultés" : "Recently Viewed"}</h2>
+                    </div>
+                    <div class="mse-recently-grid">
+                        ${displayItems.map((item) => `
+                            <a href="product.html?id=${encodeURIComponent(item.id)}" class="mse-recent-card">
+                                <img src="${escapeHtml(item.image)}" alt="${escapeHtml(isFr ? item.nameFr : item.name)}" loading="lazy" decoding="async" onerror="this.src='images/company-logo.jpeg'">
+                                <div class="mse-recent-body">
+                                    <div class="mse-recent-title">${escapeHtml(isFr ? (item.nameFr || item.name) : item.name)}</div>
+                                    <div class="mse-recent-price">${item.price > 0 ? `${item.price.toFixed(2).replace(".", ",")} € HT` : ""}</div>
+                                </div>
+                            </a>
+                        `).join("")}
+                    </div>
+                `;
+                hostMain.parentNode.insertBefore(section, hostMain.nextSibling);
+            }
+        } catch (e) {}
     }
 
     /* =========================================================
