@@ -1324,11 +1324,15 @@ mentionsC3Db: "Database, real-time sync, and customer authentication are powered
     };
 
     function getCurrentLanguage() {
-        return localStorage.getItem("site_lang") || "fr";
+        try {
+            const stored = localStorage.getItem("site_lang");
+            if (stored === "en" || stored === "fr") return stored;
+        } catch (e) {}
+        return "fr";
     }
 
     function setLang(lang) {
-        if (!translations[lang]) lang = "en";
+        if (!translations[lang]) lang = "fr";
         localStorage.setItem("site_lang", lang);
         document.documentElement.lang = lang;
 
