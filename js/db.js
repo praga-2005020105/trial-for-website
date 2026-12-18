@@ -117,10 +117,12 @@ const DB = {
         } catch (e) {}
 
         const merged = Array.isArray(remoteOrders) ? [...remoteOrders] : [];
+        const seenOrderNums = new Set(merged.map(m => m.order_number || m.orderNumber).filter(Boolean));
         if (Array.isArray(localOrders)) {
             localOrders.forEach(lo => {
                 const num = lo.order_number || lo.orderNumber;
-                if (!merged.some(m => (m.order_number || m.orderNumber) === num)) {
+                if (num && !seenOrderNums.has(num)) {
+                    seenOrderNums.add(num);
                     merged.push(lo);
                 }
             });
@@ -379,12 +381,14 @@ const DB = {
         } catch (e) {}
 
         const merged = Array.isArray(remoteOrders) ? [...remoteOrders] : [];
+        const seenCustomerOrderNums = new Set(merged.map(m => m.order_number || m.orderNumber).filter(Boolean));
         if (Array.isArray(localOrders)) {
             localOrders.forEach(lo => {
                 const custEmail = ((lo.customer && lo.customer.email) || "").trim().toLowerCase();
                 if (custEmail === cleanEmail) {
                     const num = lo.order_number || lo.orderNumber;
-                    if (!merged.some(m => (m.order_number || m.orderNumber) === num)) {
+                    if (num && !seenCustomerOrderNums.has(num)) {
+                        seenCustomerOrderNums.add(num);
                         merged.push(lo);
                     }
                 }

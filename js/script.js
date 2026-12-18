@@ -1429,7 +1429,7 @@ function initMainApp() {
 
                 return `
                     <a href="${targetUrl}" class="search-result-item" data-index="${idx}">
-                        <img src="${prod.image}" alt="${escapeHtml(prod.name)}" class="search-result-thumb" onerror="this.src='images/company-logo.jpeg'">
+                        <img src="${prod.image}" alt="${escapeHtml(prod.name)}" class="search-result-thumb" loading="lazy" decoding="async" onerror="this.src='images/company-logo.jpeg'">
                         <div class="search-result-info">
                             <div class="search-result-title">
                                 <span>${highlightedTitle}</span>
@@ -4311,7 +4311,7 @@ function initMainApp() {
             <div class="wishlist-card">
                 <div class="card-img-wrap">
                     <a href="${productLink}">
-                        <img src="${escapeHtml(rawImg)}" alt="${escapeHtml(item.name || 'Product')}" onerror="this.onerror=null;this.src='images/neon-signs.jpg';">
+                        <img src="${escapeHtml(rawImg)}" alt="${escapeHtml(item.name || 'Product')}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='images/neon-signs.jpg';">
                     </a>
                     <button type="button" class="wishlist-remove-btn" data-index="${index}" title="Remove item" aria-label="Remove item">×</button>
                 </div>
@@ -4420,7 +4420,7 @@ function initMainApp() {
             itemsHtml += `
                 <div class="cart-item">
                     <div class="cart-product">
-                        <img src="${escapeHtml(item.image || 'images/company-logo.jpeg')}" alt="${escapeHtml(item.name)}" class="cart-product-image" onerror="this.src='images/company-logo.jpeg'">
+                        <img src="${escapeHtml(item.image || 'images/company-logo.jpeg')}" alt="${escapeHtml(item.name)}" class="cart-product-image" loading="lazy" decoding="async" onerror="this.src='images/company-logo.jpeg'">
                         <div class="cart-product-info">
                             <h3>${escapeHtml(item.name)}</h3>
                             <p>${formatPrice(item.price)} each</p>
@@ -4634,9 +4634,13 @@ function initMainApp() {
 
             const submitBtn = newsletterForm.querySelector('button[type="submit"]');
             const origText = submitBtn ? submitBtn.textContent : "";
+
+            // Optimistic UI: confirm immediately and roll back if request fails
+            newsletterForm.reset();
+            showToast(isFr ? "Merci pour votre inscription !" : "Thank you for subscribing!", "✓");
             if (submitBtn) {
                 submitBtn.disabled = true;
-                submitBtn.textContent = "...";
+                submitBtn.textContent = "✓";
             }
 
             try {
@@ -4655,15 +4659,15 @@ function initMainApp() {
                 });
                 const data = await res.json();
                 if (res.ok && data.success) {
-                    showToast(isFr ? "Merci pour votre inscription !" : "Thank you for subscribing!", "✓");
-                    newsletterForm.reset();
                     if (window.DB && window.DB.saveNewsletterSubscriber) {
                         window.DB.saveNewsletterSubscriber(cleanEmail);
                     }
                 } else {
+                    if (emailInput) emailInput.value = cleanEmail;
                     showToast(data.message || (isFr ? "Échec de l'abonnement." : "Subscription failed."), "!");
                 }
             } catch (err) {
+                if (emailInput) emailInput.value = cleanEmail;
                 showToast(isFr ? "Erreur réseau lors de l'inscription." : "Network error during subscription.", "!");
             } finally {
                 if (submitBtn) {
@@ -5170,7 +5174,7 @@ function initMainApp() {
             toast.href = order.link;
             toast.className = "social-proof-toast";
             toast.innerHTML = `
-                <img src="${order.image}" alt="${escapeHtml(isEn ? order.productEn : order.productFr)}" class="social-proof-thumb" onerror="this.src='images/company-logo.jpeg'">
+                <img src="${order.image}" alt="${escapeHtml(isEn ? order.productEn : order.productFr)}" class="social-proof-thumb" loading="lazy" decoding="async" onerror="this.src='images/company-logo.jpeg'">
                 <div class="social-proof-content">
                     <div class="social-proof-headline">
                         <strong>${escapeHtml(order.client)}</strong> ${escapeHtml(isEn ? order.actionEn : order.actionFr)}

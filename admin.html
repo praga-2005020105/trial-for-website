@@ -14,7 +14,7 @@
     <meta name="twitter:card" content="summary_large_image">
 
     <script>(function(){try{var t=localStorage.getItem("mseTheme");if(t!=="light"){document.documentElement.setAttribute("data-theme","dark");}}catch(e){}})();</script>
-    <link rel="stylesheet" href="css/style.css?v=20261215-3">
+    <link rel="stylesheet" href="css/style.css?v=20261218-1">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -320,7 +320,7 @@
 
     <script src="js/language-switch.js"></script>
     <script src="js/db.js"></script>
-    <script src="js/script.js?v=20261215-3"></script>
+    <script src="js/script.js?v=20261218-1"></script>
     <script>
     document.addEventListener("DOMContentLoaded", function () {
         const loginSection = document.getElementById("adminLoginSection");
@@ -663,11 +663,21 @@
                     }).join("");
 
                     document.querySelectorAll(".order-status-select").forEach(sel => {
+                        sel.dataset.prevStatus = sel.value;
                         sel.addEventListener("change", async function () {
                             const orderNum = this.getAttribute("data-order");
+                            const prevStatus = this.dataset.prevStatus || this.value;
                             const newStatus = this.value;
+                            const row = this.closest("tr");
 
-                            // Update live via authenticated Serverless Admin API (HttpOnly cookie)
+                            // Optimistic UI: update immediately before server responds
+                            this.dataset.prevStatus = newStatus;
+                            if (row) row.style.opacity = "0.85";
+                            const notice = document.createElement("div");
+                            notice.style.cssText = "position:fixed;bottom:24px;right:24px;background:#111;color:#fff;padding:12px 20px;border-radius:6px;font-size:13px;z-index:99999;";
+                            notice.textContent = `Order #${orderNum} status updated to: ${newStatus}`;
+                            document.body.appendChild(notice);
+
                             let updatedRemotely = false;
                             try {
                                 const patchRes = await fetch("/api/admin/orders", {
@@ -679,23 +689,25 @@
                                 updatedRemotely = patchRes.ok;
                             } catch (e) {}
 
-                            // Update Express local dev endpoint if running
                             if (!updatedRemotely) {
                                 try {
-                                    await fetch(`/api/admin/orders/${encodeURIComponent(orderNum)}/status`, {
+                                    const localRes = await fetch(`/api/admin/orders/${encodeURIComponent(orderNum)}/status`, {
                                         method: "POST",
                                         credentials: "include",
                                         headers: { "Content-Type": "application/json" },
                                         body: JSON.stringify({ status: newStatus })
                                     });
+                                    updatedRemotely = localRes.ok;
                                 } catch (e) {}
                             }
 
-                            // Non-blocking notification
-                            const notice = document.createElement("div");
-                            notice.style.cssText = "position:fixed;bottom:24px;right:24px;background:#111;color:#fff;padding:12px 20px;border-radius:6px;font-size:13px;z-index:99999;";
-                            notice.textContent = `Order #${orderNum} status updated to: ${newStatus}`;
-                            document.body.appendChild(notice);
+                            if (row) row.style.opacity = "1";
+                            if (!updatedRemotely) {
+                                this.value = prevStatus;
+                                this.dataset.prevStatus = prevStatus;
+                                notice.style.background = "#dc2626";
+                                notice.textContent = `Could not save #${orderNum} — reverted to ${prevStatus}`;
+                            }
                             setTimeout(() => notice.remove(), 2500);
                         });
                     });

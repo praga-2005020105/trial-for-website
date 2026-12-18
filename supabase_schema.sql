@@ -159,14 +159,26 @@ create index if not exists idx_orders_created_at
 create index if not exists idx_orders_customer_email 
     on public.orders (((customer->>'email')));
 
+create index if not exists idx_orders_customer_email_lower 
+    on public.orders ((lower(customer->>'email')));
+
 create index if not exists idx_orders_status 
     on public.orders (status);
+
+create index if not exists idx_orders_status_created_at 
+    on public.orders (status, created_at desc);
 
 create index if not exists idx_contact_created_at 
     on public.contact_messages (created_at desc);
 
+create index if not exists idx_contact_email_lower 
+    on public.contact_messages ((lower(email)));
+
 create index if not exists idx_newsletter_email 
     on public.newsletter_subscribers (email);
+
+create index if not exists idx_newsletter_email_lower 
+    on public.newsletter_subscribers ((lower(email)));
 
 -- 5. INITIAL SEED (Idempotent)
 insert into public.orders (order_number, customer, items, subtotal, shipping, total, payment_method, status)
