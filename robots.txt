@@ -9,4 +9,4 @@ Disallow: /payment-failed
 Disallow: /checkout.html
 Disallow: /checkout
 
-Sitemap: https://mystickerzenseigne.com/sitemap.xml
+Sitemap: https://www.enseigne95.fr/sitemap.xml

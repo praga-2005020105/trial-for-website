@@ -27,6 +27,8 @@ app.disable("x-powered-by");
 
 // CORS Origin Lockdown: Whitelist legitimate domains only
 const allowedOrigins = [
+  "https://www.enseigne95.fr",
+  "https://enseigne95.fr",
   "https://mystickerzenseigne.com",
   "https://mystickerzenseigne.netlify.app",
   "http://localhost:3000"

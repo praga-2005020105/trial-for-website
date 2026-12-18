@@ -11,7 +11,7 @@
 import crypto from "crypto";
 
 export const PRODUCTION_ORIGIN =
-  process.env.PRODUCTION_ORIGIN || "https://mystickerzenseigne.com";
+  process.env.PRODUCTION_ORIGIN || "https://www.enseigne95.fr";
 
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString("hex");
 const revokedJtis = new Map(); // jti -> expiresAtMs
@@ -196,6 +196,8 @@ export function clearAdminSessionCookie(res) {
 
 const ALLOWED_CORS_ORIGINS = new Set([
   PRODUCTION_ORIGIN,
+  "https://enseigne95.fr",
+  "https://www.enseigne95.fr",
   "https://mystickerzenseigne.com",
   "https://www.mystickerzenseigne.com"
 ]);
@@ -233,6 +235,8 @@ export function isAllowedRequestOrigin(req) {
       ALLOWED_CORS_ORIGINS.has(origin) ||
       hostname === "localhost" ||
       hostname === "127.0.0.1" ||
+      hostname === "enseigne95.fr" ||
+      hostname.endsWith(".enseigne95.fr") ||
       hostname === "mystickerzenseigne.com" ||
       hostname.endsWith(".mystickerzenseigne.com") ||
       (vercelHost && hostname === vercelHost)
