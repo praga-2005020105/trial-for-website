@@ -7416,6 +7416,122 @@ a[href*="wa.me"].btn {
   }
 }
 
+/* =========================================================
+   ADMIN DASHBOARD DARK MODE VISIBILITY & CONTRAST
+========================================================= */
+:root[data-theme="dark"] #adminDashboardSection h1,
+:root[data-theme="dark"] #adminDashboardSection h2,
+:root[data-theme="dark"] #adminDashboardSection h3,
+:root[data-theme="dark"] #adminDashboardSection strong {
+  color: #f8fafc !important;
+}
+
+:root[data-theme="dark"] #adminDashboardSection p {
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] #adminLogoutBtn {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  border: 1px solid #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] .admin-nav {
+  border-bottom-color: #334155 !important;
+}
+
+:root[data-theme="dark"] .admin-nav-btn {
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] .admin-nav-btn:hover {
+  color: #f8fafc !important;
+}
+
+:root[data-theme="dark"] .admin-nav-btn.active {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+:root[data-theme="dark"] .audit-card,
+:root[data-theme="dark"] #tabOrders > div[style*="background:#fff"],
+:root[data-theme="dark"] #tabLogs > div[style*="background:#fff"],
+:root[data-theme="dark"] #tabRateLimit div[style*="background:#fff"] {
+  background: #151822 !important;
+  border-color: #272d3d !important;
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] #tabRateLimit div[style*="background:#f8f8f7"] {
+  background: #1c2130 !important;
+  border: 1px solid #2e364d !important;
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] #tabRateLimit span[style*="color:#2b6cb0"] {
+  color: #60a5fa !important;
+}
+
+:root[data-theme="dark"] .status-badge-pass {
+  background: rgba(16, 185, 129, 0.16) !important;
+  color: #6ee7b7 !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+}
+
+:root[data-theme="dark"] #adminRlsStatusBadge {
+  background: #1c2130 !important;
+  color: #cbd5e1 !important;
+  border: 1px solid #334155 !important;
+}
+
+:root[data-theme="dark"] .order-table {
+  background: #151822 !important;
+  border-color: #272d3d !important;
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] .order-table th {
+  background: #1c2130 !important;
+  color: #f8fafc !important;
+  border-bottom-color: #334155 !important;
+}
+
+:root[data-theme="dark"] .order-table td {
+  border-bottom-color: #272d3d !important;
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] .order-table td[style*="background:#fafafa"] {
+  background: #151822 !important;
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] .order-table td div[style*="background:#fff"] {
+  background: #1c2130 !important;
+  border-color: #2e364d !important;
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] .order-table td code[style*="background:#f3f4f6"] {
+  background: #0f172a !important;
+  color: #fca5a5 !important;
+}
+
+:root[data-theme="dark"] .order-table span[style*="background:#f3f4f6"],
+:root[data-theme="dark"] .order-table span[style*="background:#edf2f7"] {
+  background: #1c2130 !important;
+  color: #e2e8f0 !important;
+  border: 1px solid #334155 !important;
+}
+
+:root[data-theme="dark"] .order-status-select {
+  background: #1c2130 !important;
+  color: #f8fafc !important;
+  border: 1px solid #334155 !important;
+  border-radius: 4px;
+}
+
+
 
 
 
