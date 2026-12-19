@@ -152,6 +152,10 @@
                     <label for="adminPassword">Master Password</label>
                     <input type="password" id="adminPassword" name="adminPassword" autocomplete="current-password" required placeholder="••••••••••••">
                 </div>
+                <div class="form-group" id="adminMfaGroup" style="display:none;">
+                    <label for="adminMfaCode">Authenticator MFA Code (6 digits)</label>
+                    <input type="text" id="adminMfaCode" name="mfaCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000">
+                </div>
 
                 <div id="loginErrorMsg" style="display:none;background:#fff5f5;color:#c53030;border:1px solid #feb2b2;padding:10px;border-radius:4px;font-size:12px;margin-bottom:16px;"></div>
 
@@ -383,38 +387,41 @@
             loadLogs();
         }
 
-        // Login Handler (Strict Server Verification + HttpOnly Cookie)
+        function getCsrfTokenFromCookie() {
+            const match = (document.cookie || "").match(/(?:^|;\s*)mse_csrf_token=([^;]+)/);
+            return match ? decodeURIComponent(match[1]) : "";
+        }
+
+        // Login Handler (Strict Server Verification + HttpOnly Cookie + Optional TOTP MFA)
         loginForm.addEventListener("submit", async function (e) {
             e.preventDefault();
             loginErrorMsg.style.display = "none";
 
             const email = document.getElementById("adminEmail").value.trim();
             const password = document.getElementById("adminPassword").value;
+            const mfaInput = document.getElementById("adminMfaCode");
+            const mfaCode = mfaInput ? mfaInput.value.trim() : "";
 
             try {
                 const res = await fetch("/api/auth/login", {
                     method: "POST",
                     credentials: "include",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ email, password })
+                    body: JSON.stringify({ email, password, ...(mfaCode ? { mfaCode } : {}) })
                 });
 
                 const data = await res.json().catch(() => ({}));
                 if (res.ok && data.success) {
                     localStorage.removeItem("mse_admin_token");
-
-                    // Also obtain Supabase user session if account is confirmed in Supabase
-                    if (window.DB && typeof window.DB.customerSignIn === "function") {
-                        try {
-                            const sbRes = await window.DB.customerSignIn(email, password);
-                            if (sbRes && sbRes.success && sbRes.session && sbRes.session.token) {
-                                localStorage.setItem("mse_admin_session", JSON.stringify({ token: sbRes.session.token, email }));
-                            }
-                        } catch (e) {}
-                    }
-
+                    localStorage.removeItem("mse_admin_session");
                     showDashboard(data.user);
                     return;
+                }
+
+                if (data.mfaRequired) {
+                    const mfaGroup = document.getElementById("adminMfaGroup");
+                    if (mfaGroup) mfaGroup.style.display = "block";
+                    if (mfaInput) mfaInput.focus();
                 }
 
                 loginErrorMsg.textContent = data.error || "Invalid admin email or password.";
@@ -430,7 +437,8 @@
             try {
                 await fetch("/api/auth/logout", {
                     method: "POST",
-                    credentials: "include"
+                    credentials: "include",
+                    headers: { "X-CSRF-Token": getCsrfTokenFromCookie() }
                 });
             } catch (e) {}
             localStorage.removeItem("mse_admin_token");
@@ -683,7 +691,10 @@
                                 const patchRes = await fetch("/api/admin/orders", {
                                     method: "PATCH",
                                     credentials: "include",
-                                    headers: { "Content-Type": "application/json" },
+                                    headers: {
+                                        "Content-Type": "application/json",
+                                        "X-CSRF-Token": getCsrfTokenFromCookie()
+                                    },
                                     body: JSON.stringify({ orderNumber: orderNum, status: newStatus })
                                 });
                                 updatedRemotely = patchRes.ok;

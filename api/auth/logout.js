@@ -8,7 +8,8 @@ import {
   enforceRateLimit,
   extractAdminToken,
   revokeSignedToken,
-  clearAdminSessionCookie
+  clearAdminSessionCookie,
+  verifyCsrfRequest
 } from "../_lib/route-guard.js";
 import { getOrCreateRequestId, sendSafeError } from "../_lib/http.js";
 import { recordAuditEvent } from "../_lib/commerce.js";
@@ -23,6 +24,10 @@ export default async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return sendSafeError(res, 405, "Method not allowed. Use POST.", requestId);
+  }
+
+  if (!verifyCsrfRequest(req)) {
+    return sendSafeError(res, 403, "Invalid CSRF token.", requestId);
   }
 
   const rate = await enforceRateLimit(req, res, {

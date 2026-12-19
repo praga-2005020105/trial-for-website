@@ -9,22 +9,59 @@ import crypto from "crypto";
 import { enforceRateLimit } from "../api/_lib/route-guard.js";
 
 // ========================================================
-// 1. PASSWORD HASHING (PBKDF2 with 100,000 iterations)
+// 1. PASSWORD HASHING (Memory-Hard Scrypt + PBKDF2 Legacy Verify) & BREACH CHECK
 // ========================================================
+const COMMON_BREACHED_PATTERNS = new Set([
+  "password123!",
+  "password1234",
+  "qwerty123456",
+  "admin1234567",
+  "welcome12345",
+  "123456789012",
+  "ateliersecure2026!",
+  "mystickerz123"
+]);
+
+export function isCommonBreachedPassword(password, email = "") {
+  const lower = String(password || "").toLowerCase();
+  if (COMMON_BREACHED_PATTERNS.has(lower)) return true;
+  if (/^(.)\1{4,}$/.test(lower)) return true;
+  if (email && email.includes("@")) {
+    const localPart = email.split("@")[0].toLowerCase();
+    if (localPart.length >= 4 && lower.includes(localPart)) return true;
+  }
+  return false;
+}
+
+export function isStrongPassword(password, email = "") {
+  if (typeof password !== "string" || password.length < 12 || password.length > 256) return false;
+  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) return false;
+  if (!/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/.test(password)) return false;
+  if (isCommonBreachedPassword(password, email)) return false;
+  return true;
+}
+
 export function hashPassword(password, salt = null) {
   const generatedSalt = salt || crypto.randomBytes(16).toString("hex");
-  const hash = crypto
-    .pbkdf2Sync(password, generatedSalt, 100000, 64, "sha256")
-    .toString("hex");
-  return { hash, salt: generatedSalt };
+  const derived = crypto.scryptSync(password, generatedSalt, 64, { N: 16384, r: 8, p: 1 }).toString("hex");
+  return { hash: `scrypt$${derived}`, salt: generatedSalt };
 }
 
 export function verifyPassword(password, storedHash, storedSalt) {
   if (!password || !storedHash || !storedSalt) return false;
-  const hash = crypto
-    .pbkdf2Sync(password, storedSalt, 100000, 64, "sha256")
-    .toString("hex");
   try {
+    if (storedHash.startsWith("scrypt$")) {
+      const targetHex = storedHash.slice(7);
+      const hash = crypto.scryptSync(password, storedSalt, 64, { N: 16384, r: 8, p: 1 }).toString("hex");
+      const hashBuffer = Buffer.from(hash, "hex");
+      const storedBuffer = Buffer.from(targetHex, "hex");
+      if (hashBuffer.length !== storedBuffer.length) return false;
+      return crypto.timingSafeEqual(hashBuffer, storedBuffer);
+    }
+
+    const hash = crypto
+      .pbkdf2Sync(password, storedSalt, 100000, 64, "sha256")
+      .toString("hex");
     const hashBuffer = Buffer.from(hash, "hex");
     const storedBuffer = Buffer.from(storedHash, "hex");
     if (hashBuffer.length !== storedBuffer.length) return false;
@@ -67,18 +104,8 @@ export const adminUsers = [
   }
 ];
 
-// In-Memory Secure Customer Store
-export const customerUsers = [
-  {
-    id: "cust-demo-1",
-    email: "client@mystickerzenseigne.com",
-    role: "customer",
-    name: "Alex Dupont",
-    phone: "06 12 34 56 78",
-    ...hashPassword("AtelierSecure2026!"),
-    createdAt: new Date().toISOString()
-  }
-];
+// In-Memory Customer Store (zero default seeded credentials)
+export const customerUsers = [];
 
 // Active sessions: token -> { userId, email, role, expiresAt, ip }
 export const activeSessions = new Map();
@@ -232,39 +259,52 @@ export function sanitizePayload(obj) {
 // ========================================================
 // 4. SECURITY HEADERS (Helmet Equivalent + AI Studio iFrame Support)
 // ========================================================
-export function applySecurityHeaders(res) {
+export function applySecurityHeaders(res, options = {}) {
   if (!res.setHeader) return;
 
-  // Content Security Policy allows assets and AI Studio preview iframe embedding
-  res.setHeader(
-    "Content-Security-Policy",
+  const checkoutCsp =
     "default-src 'self'; " +
-      "object-src 'none'; " +
-      "base-uri 'self'; " +
-      "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com https://cdn.jsdelivr.net https://js.stripe.com; " +
-      "frame-src 'self' https://js.stripe.com https://hooks.stripe.com; " +
-      "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; " +
-      "img-src 'self' data: https: blob:; " +
-      "media-src 'self' https: data: blob:; " +
-      "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; " +
-      "connect-src 'self' https://api.web3forms.com https://*.supabase.co https://api.stripe.com https://js.stripe.com; " +
-      "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.run.app;"
-  );
+    "object-src 'none'; " +
+    "base-uri 'self'; " +
+    "form-action 'self'; " +
+    "script-src 'self' https://js.stripe.com; " +
+    "frame-src 'self' https://js.stripe.com https://hooks.stripe.com; " +
+    "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; " +
+    "img-src 'self' data: https: blob:; " +
+    "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; " +
+    "connect-src 'self' https://api.stripe.com https://js.stripe.com https://api.web3forms.com https://*.supabase.co; " +
+    "frame-ancestors 'self'; " +
+    "report-uri /api/security/csp-report;";
 
+  const defaultCsp =
+    "default-src 'self'; " +
+    "object-src 'none'; " +
+    "base-uri 'self'; " +
+    "form-action 'self'; " +
+    "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com https://cdn.jsdelivr.net https://js.stripe.com; " +
+    "frame-src 'self' https://js.stripe.com https://hooks.stripe.com; " +
+    "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; " +
+    "img-src 'self' data: https: blob:; " +
+    "media-src 'self' https: data: blob:; " +
+    "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; " +
+    "connect-src 'self' https://api.web3forms.com https://*.supabase.co https://api.stripe.com https://js.stripe.com; " +
+    "frame-ancestors 'self'; " +
+    "report-uri /api/security/csp-report;";
+
+  res.setHeader("Content-Security-Policy", options.isCheckout ? checkoutCsp : defaultCsp);
   res.setHeader("X-Content-Type-Options", "nosniff");
-  // Omit X-Frame-Options: SAMEORIGIN so AI Studio preview iframe can render without browser refusal
-  if (res.removeHeader) {
-    res.removeHeader("X-Frame-Options");
-  }
-  res.setHeader("X-XSS-Protection", "1; mode=block");
-  res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Resource-Policy", "same-site");
+  res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(self)");
   res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
 
-  // Mask internal tech stack
   if (res.removeHeader) {
     res.removeHeader("X-Powered-By");
+    res.removeHeader("Server");
+    res.removeHeader("X-XSS-Protection");
   }
 }
 

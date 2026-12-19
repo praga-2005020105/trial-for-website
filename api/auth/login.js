@@ -1,6 +1,11 @@
 /**
  * MY STICKERZ ENSEIGNE — Production Admin Authentication Serverless Handler
  * Endpoint: POST /api/auth/login
+ * Features:
+ * - Environment-sourced credentials & constant-time checks
+ * - Optional/Env-enforced RFC 6238 TOTP MFA (`ADMIN_TOTP_SECRET`)
+ * - 10-attempt consecutive failure lockout + per-IP & per-account rate limiting
+ * - 15-minute idle timeout HttpOnly/SameSite=Strict cookie + double-submit CSRF cookie
  */
 
 import crypto from "crypto";
@@ -8,7 +13,11 @@ import {
   applyProductionCors,
   enforceRateLimit,
   createSignedAdminToken,
-  setAdminSessionCookie
+  setAdminSessionCookie,
+  verifyTotpCode,
+  isAccountLocked,
+  recordFailedLogin,
+  clearFailedLogins
 } from "../_lib/route-guard.js";
 import { getOrCreateRequestId, validateSchema, sendSafeError } from "../_lib/http.js";
 import { recordAuditEvent } from "../_lib/commerce.js";
@@ -24,7 +33,8 @@ const LOGIN_SCHEMA = {
   type: "object",
   properties: {
     email: { type: "string", required: true, maxLength: 254, pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/ },
-    password: { type: "string", required: true, minLength: 1, maxLength: 256, trim: false }
+    password: { type: "string", required: true, minLength: 1, maxLength: 256, trim: false },
+    mfaCode: { type: "string", maxLength: 10 }
   }
 };
 
@@ -80,11 +90,17 @@ export default async function handler(req, res) {
 
     const cleanEmail = validation.value.email.toLowerCase();
     const cleanPassword = validation.value.password;
+    const mfaCode = validation.value.mfaCode || "";
+
+    if (isAccountLocked(cleanEmail)) {
+      recordAuditEvent("ADMIN_LOGIN_LOCKED", cleanEmail, {}, "CRITICAL", requestId);
+      return sendSafeError(res, 429, "Account temporarily locked due to repeated failed attempts. Try again in 15 minutes.", requestId);
+    }
 
     const acctRate = await enforceRateLimit(req, res, {
       prefix: "auth_login_acct",
       identifier: cleanEmail,
-      max: 5,
+      max: 10,
       windowSeconds: 900,
       message: "Too many login attempts for this account. Please wait 15 minutes."
     });
@@ -96,9 +112,26 @@ export default async function handler(req, res) {
     }
 
     if (!AUTHORIZED_ADMIN_EMAILS.has(cleanEmail) || !passwordCheck) {
-      recordAuditEvent("ADMIN_LOGIN_FAILED", cleanEmail, { reason: "invalid_credentials" }, "WARNING", requestId);
+      const rec = recordFailedLogin(cleanEmail, 10, 15 * 60 * 1000);
+      recordAuditEvent("ADMIN_LOGIN_FAILED", cleanEmail, { attempts: rec.count }, "WARNING", requestId);
       return sendSafeError(res, 401, "Invalid admin email or password.", requestId);
     }
+
+    // Require MFA verification whenever ADMIN_TOTP_SECRET is configured
+    const totpSecret = (process.env.ADMIN_TOTP_SECRET || "").trim();
+    if (totpSecret) {
+      if (!verifyTotpCode(totpSecret, mfaCode)) {
+        const rec = recordFailedLogin(cleanEmail, 10, 15 * 60 * 1000);
+        recordAuditEvent("ADMIN_MFA_FAILED", cleanEmail, { attempts: rec.count }, "CRITICAL", requestId);
+        return res.status(401).json({
+          success: false,
+          mfaRequired: true,
+          error: "Valid 6-digit MFA authenticator code required."
+        });
+      }
+    }
+
+    clearFailedLogins(cleanEmail);
 
     const user = {
       email: cleanEmail,
@@ -108,7 +141,7 @@ export default async function handler(req, res) {
 
     const token = createSignedAdminToken(user, 3600);
     setAdminSessionCookie(res, token, 3600);
-    recordAuditEvent("ADMIN_LOGIN_SUCCESS", cleanEmail, {}, "INFO", requestId);
+    recordAuditEvent("ADMIN_LOGIN_SUCCESS", cleanEmail, { mfaVerified: Boolean(totpSecret) }, "INFO", requestId);
 
     return res.status(200).json({
       success: true,

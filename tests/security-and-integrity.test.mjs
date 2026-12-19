@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "crypto";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -9,17 +10,22 @@ import {
   verifySignedAdminToken,
   createSignedUserToken,
   revokeSignedToken,
+  verifyTotpCode,
+  verifyCsrfRequest,
   isAllowedRequestOrigin,
   enforceRateLimit
 } from "../api/_lib/route-guard.js";
 import checkoutHandler from "../api/checkout/process.js";
 import webhookHandler from "../api/checkout/webhook.js";
 import ordersHandler from "../api/orders/index.js";
+import adminOrdersHandler from "../api/admin/orders.js";
 import {
   computeAuthoritativePricing,
   setStockLevelForTest,
   getStockLevel,
   claimWebhookEvent,
+  getFulfillmentCount,
+  getOrderRecord,
   canTransitionPaymentStatus,
   canTransitionOrderStatus,
   saveOrderRecord
@@ -28,11 +34,13 @@ import { redactPII } from "../api/_lib/http.js";
 import {
   hashPassword,
   verifyPassword,
+  isStrongPassword,
   detectSqlInjection,
   detectXss,
   sanitizePayload,
   isExposedFile
 } from "../src/security.js";
+import { auditCheckoutIntegrity } from "../scripts/verify-checkout-integrity.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -137,7 +145,7 @@ test("Catalog products.json and HTML defaults (French + Dark Mode) are valid", (
   for (const file of htmlFiles) {
     const html = fs.readFileSync(path.join(ROOT, file), "utf8");
     assert.match(html, /<html\s+lang="fr">/i, `${file} missing lang="fr"`);
-    assert.ok(html.includes('t!=="light"'), `${file} missing default Dark Mode head script`);
+    assert.ok(html.includes('t!=="light"') || html.includes('js/theme-init.js'), `${file} missing default Dark Mode head script`);
   }
 });
 
@@ -322,8 +330,227 @@ test("Order/payment state machine & PII log redaction behave strictly", () => {
   assert.equal(canTransitionOrderStatus("Pending BAT", "Production"), true);
   assert.equal(canTransitionOrderStatus("Delivered", "Pending BAT"), false);
 
-  const redacted = redactPII({ password: "secret", email: "client@example.com", token: "sk_live_12345678901234567890" });
+  const redacted = redactPII({
+    password: "secret",
+    email: "client@example.com",
+    token: "sk_live_12345678901234567890",
+    panNote: "card 4242 4242 4242 4242 used"
+  });
   assert.equal(redacted.password, "[REDACTED]");
   assert.equal(redacted.token, "[REDACTED]");
   assert.equal(redacted.email, "cl***@example.com");
+  assert.equal(redacted.panNote.includes("4242 4242"), false);
+});
+
+function buildStripeSignature(rawPayload, secret, timestampSec = Math.floor(Date.now() / 1000)) {
+  const hmac = crypto.createHmac("sha256", secret).update(`${timestampSec}.${rawPayload}`, "utf8").digest("hex");
+  return `t=${timestampSec},v1=${hmac}`;
+}
+
+test("(f) 1-byte webhook tamper, wrong secret, missing signature, and expired timestamp are rejected before DB mutation", async () => {
+  const prevSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  const secret = "whsec_pci_rotation_primary_secret";
+  process.env.STRIPE_WEBHOOK_SECRET = secret;
+
+  saveOrderRecord({
+    orderNumber: "ORD-WH-1BYTE",
+    customer: { email: "buyer@example.com" },
+    items: [],
+    totalCents: 10000,
+    total: 100,
+    paymentStatus: "pending",
+    status: "Pending BAT"
+  });
+
+  try {
+    const rawJson = JSON.stringify({
+      id: "evt_tamper_test_1",
+      type: "payment_intent.succeeded",
+      created: Math.floor(Date.now() / 1000),
+      data: { object: { id: "pi_tamper_1", amount_received: 10000, metadata: { orderNumber: "ORD-WH-1BYTE" } } }
+    });
+    const validSig = buildStripeSignature(rawJson, secret);
+
+    // 1. Mutate 1 byte inside payload (10000 -> 10001)
+    const tamperedJson = rawJson.replace("10000", "10001");
+    const res1 = createMockRes();
+    await webhookHandler({ method: "POST", headers: { "stripe-signature": validSig }, body: Buffer.from(tamperedJson, "utf8") }, res1);
+    assert.equal(res1.statusCode, 400);
+    assert.equal(getOrderRecord("ORD-WH-1BYTE").paymentStatus, "pending");
+
+    // 2. Missing signature
+    const res2 = createMockRes();
+    await webhookHandler({ method: "POST", headers: {}, body: Buffer.from(rawJson, "utf8") }, res2);
+    assert.equal(res2.statusCode, 400);
+
+    // 3. Wrong secret
+    const wrongSig = buildStripeSignature(rawJson, "whsec_wrong_secret");
+    const res3 = createMockRes();
+    await webhookHandler({ method: "POST", headers: { "stripe-signature": wrongSig }, body: Buffer.from(rawJson, "utf8") }, res3);
+    assert.equal(res3.statusCode, 400);
+
+    // 4. Expired timestamp (> 300s ago)
+    const oldTs = Math.floor(Date.now() / 1000) - 600;
+    const oldSig = buildStripeSignature(rawJson, secret, oldTs);
+    const res4 = createMockRes();
+    await webhookHandler({ method: "POST", headers: { "stripe-signature": oldSig }, body: Buffer.from(rawJson, "utf8") }, res4);
+    assert.equal(res4.statusCode, 400);
+  } finally {
+    if (prevSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET = prevSecret;
+  }
+});
+
+test("(g) Replay of valid signed webhook runs fulfillment once & webhook-before-redirect stays paid", async () => {
+  const prevSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  const secret = "whsec_replay_guard_secret";
+  process.env.STRIPE_WEBHOOK_SECRET = secret;
+
+  saveOrderRecord({
+    orderNumber: "ORD-WH-REPLAY",
+    customer: { email: "buyer-replay@example.com" },
+    items: [],
+    totalCents: 12000,
+    total: 120,
+    paymentMethod: "card",
+    paymentStatus: "pending",
+    status: "Pending BAT"
+  });
+
+  try {
+    const payload = JSON.stringify({
+      id: "evt_replay_once_99",
+      type: "payment_intent.succeeded",
+      created: Math.floor(Date.now() / 1000),
+      data: { object: { id: "pi_replay_99", amount_received: 12000, metadata: { orderNumber: "ORD-WH-REPLAY" } } }
+    });
+    const sig = buildStripeSignature(payload, secret);
+
+    const r1 = createMockRes();
+    await webhookHandler({ method: "POST", headers: { "stripe-signature": sig }, body: Buffer.from(payload, "utf8") }, r1);
+    assert.equal(r1.statusCode, 200);
+    assert.equal(getOrderRecord("ORD-WH-REPLAY").paymentStatus, "paid");
+    assert.equal(getFulfillmentCount("ORD-WH-REPLAY"), 1);
+
+    // Second delivery of identical signed webhook must be idempotently skipped
+    const r2 = createMockRes();
+    await webhookHandler({ method: "POST", headers: { "stripe-signature": sig }, body: Buffer.from(payload, "utf8") }, r2);
+    assert.equal(r2.statusCode, 200);
+    assert.equal(r2.body.duplicate, true);
+    assert.equal(getFulfillmentCount("ORD-WH-REPLAY"), 1);
+
+    // Simulated browser redirect calling verify_intent after webhook already marked paid
+    const rVerify = createMockRes();
+    await checkoutHandler(
+      {
+        method: "POST",
+        headers: { origin: "https://www.enseigne95.fr", host: "www.enseigne95.fr" },
+        body: { action: "verify_intent", orderNumber: "ORD-WH-REPLAY", paymentIntentId: "pi_replay_99" }
+      },
+      rVerify
+    );
+    assert.equal(rVerify.statusCode, 200);
+    assert.equal(rVerify.body.paymentStatus, "paid");
+  } finally {
+    if (prevSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET = prevSecret;
+  }
+});
+
+test("(h) Single-use coupon reuse, non-admin/unauth admin & refund access, and over-refund are blocked", async () => {
+  setStockLevelForTest("business-signs", 10);
+
+  // First use of ATELIER10 succeeds
+  const resCoupon1 = createMockRes();
+  await checkoutHandler(
+    {
+      method: "POST",
+      headers: { origin: "https://www.enseigne95.fr", host: "www.enseigne95.fr", "x-forwarded-for": "198.51.100.120" },
+      body: {
+        customer: { email: "coupon-user@example.com" },
+        items: [{ id: "business-signs", quantity: 1, price: 100 }],
+        couponCode: "ATELIER10",
+        payment: "whatsapp"
+      }
+    },
+    resCoupon1
+  );
+  assert.equal(resCoupon1.statusCode, 200);
+
+  // Reuse of same single-use coupon by same account rejected (409)
+  const resCoupon2 = createMockRes();
+  await checkoutHandler(
+    {
+      method: "POST",
+      headers: { origin: "https://www.enseigne95.fr", host: "www.enseigne95.fr", "x-forwarded-for": "198.51.100.120" },
+      body: {
+        customer: { email: "coupon-user@example.com" },
+        items: [{ id: "business-signs", quantity: 1, price: 100 }],
+        couponCode: "ATELIER10",
+        payment: "whatsapp"
+      }
+    },
+    resCoupon2
+  );
+  assert.equal(resCoupon2.statusCode, 409);
+
+  // Non-admin user blocked from /api/admin/orders
+  const custToken = createSignedUserToken({ id: "u-cust", email: "cust@example.com", role: "customer" }, 300);
+  const resUnauthAdmin = createMockRes();
+  await adminOrdersHandler(
+    {
+      method: "POST",
+      headers: { origin: "https://www.enseigne95.fr", host: "www.enseigne95.fr", authorization: `Bearer ${custToken}` },
+      body: { action: "refund", orderNumber: "ORD-WH-REPLAY", refundAmountCents: 1000 }
+    },
+    resUnauthAdmin
+  );
+  assert.equal(resUnauthAdmin.statusCode, 401);
+
+  // Admin cannot refund more than captured amount (12000 cents)
+  const adminToken = createSignedAdminToken({ email: "mystickerz75@gmail.com", role: "admin" }, 300);
+  const resOverRefund = createMockRes();
+  await adminOrdersHandler(
+    {
+      method: "POST",
+      headers: { origin: "https://www.enseigne95.fr", host: "www.enseigne95.fr", authorization: `Bearer ${adminToken}` },
+      body: { action: "refund", orderNumber: "ORD-WH-REPLAY", refundAmountCents: 999999 }
+    },
+    resOverRefund
+  );
+  assert.equal(resOverRefund.statusCode, 400);
+});
+
+test("(i) Password policy (12+ chars & breach check), TOTP MFA, CSRF double-submit & PCI checkout integrity pass", () => {
+  assert.equal(isStrongPassword("Short1!"), false);
+  assert.equal(isStrongPassword("Password123!"), false); // common breached pattern
+  assert.equal(isStrongPassword("AliceCustom2026!", "alice@example.com"), false); // contains email local part
+  assert.equal(isStrongPassword("Enseigne#Studio95!", "client@example.com"), true);
+
+  // Scrypt hash format verification
+  const scryptObj = hashPassword("Enseigne#Studio95!");
+  assert.ok(scryptObj.hash.startsWith("scrypt$"));
+  assert.equal(verifyPassword("Enseigne#Studio95!", scryptObj.hash, scryptObj.salt), true);
+
+  // TOTP MFA RFC 6238 check with known Base32 secret
+  const base32Secret = "JBSWY3DPEHPK3PXP";
+  const keyBuf = Buffer.from("Hello!\xde\xad\xbe\xef", "binary");
+  const counter = Math.floor(Date.now() / 1000 / 30);
+  const cBuf = Buffer.alloc(8);
+  cBuf.writeBigUInt64BE(BigInt(counter));
+  const hmac = crypto.createHmac("sha1", keyBuf).update(cBuf).digest();
+  const pos = hmac[hmac.length - 1] & 0x0f;
+  const code = String(
+    (((hmac[pos] & 0x7f) << 24) | ((hmac[pos + 1] & 0xff) << 16) | ((hmac[pos + 2] & 0xff) << 8) | (hmac[pos + 3] & 0xff)) % 1000000
+  ).padStart(6, "0");
+  assert.equal(verifyTotpCode(base32Secret, code), true);
+  assert.equal(verifyTotpCode(base32Secret, "000000"), false);
+
+  // CSRF check blocks missing header when cookie auth present
+  assert.equal(verifyCsrfRequest({ headers: { cookie: "mse_admin_token=abc; mse_csrf_token=tok123" } }), false);
+  assert.equal(verifyCsrfRequest({ headers: { cookie: "mse_admin_token=abc; mse_csrf_token=tok123", "x-csrf-token": "tok123" } }), true);
+
+  // PCI DSS 4.0.1 checkout integrity check
+  const pci = auditCheckoutIntegrity();
+  assert.equal(pci.ok, true, `PCI audit errors: ${pci.errors.join("; ")}`);
 });

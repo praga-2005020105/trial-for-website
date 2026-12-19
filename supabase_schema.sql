@@ -260,13 +260,67 @@ begin
 end;
 $$;
 
--- 7. IDEMPOTENCY KEYS, WEBHOOK EVENTS & AUDIT LOGS (SERVICE ROLE ONLY)
+-- 7. IDEMPOTENCY KEYS, WEBHOOK EVENTS (30+ DAY RETENTION), DISPUTE EVIDENCE & AUDIT LOGS
+create table if not exists public.coupon_redemptions (
+    id uuid default gen_random_uuid() primary key,
+    coupon_code text not null,
+    customer_email text not null,
+    redeemed_at timestamptz default now(),
+    unique (coupon_code, customer_email)
+);
+alter table public.coupon_redemptions enable row level security;
+
+create or replace function public.reserve_coupon_redemption(p_code text, p_email text)
+returns boolean
+language plpgsql
+security definer
+as $$
+declare
+    inserted_rows integer;
+begin
+    if p_code is null or p_email is null or length(trim(p_code)) = 0 then
+        return false;
+    end if;
+    insert into public.coupon_redemptions (coupon_code, customer_email)
+    values (upper(trim(p_code)), lower(trim(p_email)))
+    on conflict (coupon_code, customer_email) do nothing;
+    get diagnostics inserted_rows = row_count;
+    return inserted_rows = 1;
+end;
+$$;
+
 create table if not exists public.webhook_events (
     event_id text primary key,
     event_type text not null,
-    processed_at timestamptz default now()
+    payload_sha256 text,
+    processed_at timestamptz default now(),
+    retain_until timestamptz default (now() + interval '30 days')
 );
 alter table public.webhook_events enable row level security;
+
+create table if not exists public.webhook_fulfillments (
+    order_number text primary key,
+    source_event_id text not null,
+    fulfilled_at timestamptz default now()
+);
+alter table public.webhook_fulfillments enable row level security;
+
+create table if not exists public.dispute_evidence (
+    id uuid default gen_random_uuid() primary key,
+    order_number text unique not null,
+    customer_email text not null,
+    ip_address text,
+    policy_version text not null,
+    terms_accepted_at timestamptz,
+    threeds_status text,
+    risk_status text,
+    billing_country text,
+    shipping_country text,
+    country_mismatch boolean default false,
+    tracking_ref text,
+    created_at timestamptz default now()
+);
+alter table public.dispute_evidence enable row level security;
 
 create table if not exists public.audit_logs (
     id uuid default gen_random_uuid() primary key,

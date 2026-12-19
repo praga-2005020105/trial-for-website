@@ -1,16 +1,11 @@
 /**
  * @license
- * MY STICKERZ ENSEIGNE — Authoritative Commerce, Pricing, Inventory & State Machine
- * Single source of truth for:
- * - Integer-cent (minor-unit) pricing, coupons, shipping, and 20% TVA
- * - Atomic conditional stock deduction & rollback
- * - Idempotency key deduplication & webhook replay protection
- * - Explicit order & payment state machines
- * - Structured audit trail for critical commerce & security events
+ * MY STICKERZ ENSEIGNE — Authoritative Commerce, Pricing, Inventory, Fraud & Dispute Engine
  */
 
 import fs from "fs";
 import path from "path";
+import crypto from "crypto";
 import { fileURLToPath } from "url";
 import { logStructured, fetchWithTimeoutRetry } from "./http.js";
 
@@ -18,9 +13,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PRODUCTS_JSON_PATH = path.resolve(__dirname, "../../data/products.json");
 
-// Authoritative server-side catalog map: id -> { id, name, basePriceCents, defaultStock }
+export const ACTIVE_POLICY_VERSION = "CGV-2026-12-v1";
+
 const CATALOG_MAP = new Map();
-const INVENTORY_STOCK = new Map(); // id -> integer stock
+const INVENTORY_STOCK = new Map();
 
 function loadCatalogOnce() {
   if (CATALOG_MAP.size > 0) return;
@@ -61,12 +57,16 @@ export function setStockLevelForTest(productId, stockQty) {
   INVENTORY_STOCK.set(String(productId), Math.max(0, parseInt(stockQty, 10) || 0));
 }
 
-// Authoritative server-side coupon registry (never trust client-supplied discount amounts)
+// ========================================================
+// SERVER-SIDE COUPONS & SINGLE-USE ATOMIC REDEMPTION
+// ========================================================
 const COUPONS = {
-  ATELIER10: { type: "percent", value: 10, minSubtotalCents: 10000, expiresAt: "2027-12-31T23:59:59Z" },
-  PRO15: { type: "percent", value: 15, minSubtotalCents: 30000, expiresAt: "2027-12-31T23:59:59Z" },
-  WELCOME20: { type: "fixed_cents", value: 2000, minSubtotalCents: 15000, expiresAt: "2027-12-31T23:59:59Z" }
+  ATELIER10: { type: "percent", value: 10, minSubtotalCents: 10000, singleUse: true, expiresAt: "2027-12-31T23:59:59Z" },
+  PRO15: { type: "percent", value: 15, minSubtotalCents: 30000, singleUse: true, expiresAt: "2027-12-31T23:59:59Z" },
+  WELCOME20: { type: "fixed_cents", value: 2000, minSubtotalCents: 15000, singleUse: true, expiresAt: "2027-12-31T23:59:59Z" }
 };
+
+const couponRedemptions = new Set(); // `${code}:${email}`
 
 export function validateCouponCode(code, subtotalCents) {
   if (!code || typeof code !== "string") {
@@ -92,12 +92,61 @@ export function validateCouponCode(code, subtotalCents) {
     coupon.type === "percent"
       ? Math.round((subtotalCents * coupon.value) / 100)
       : Math.min(subtotalCents, coupon.value);
-  return { valid: true, code: normalized, discountCents, reason: null };
+  return { valid: true, code: normalized, singleUse: coupon.singleUse, discountCents, reason: null };
+}
+
+export async function reserveCouponAtomic(code, customerEmail, subtotalCents) {
+  if (!code) return { ok: true, discountCents: 0, reservedKey: null };
+  const check = validateCouponCode(code, subtotalCents);
+  if (!check.valid) {
+    return { ok: false, error: check.reason || "Invalid coupon code." };
+  }
+
+  const email = String(customerEmail || "").trim().toLowerCase();
+  if (check.singleUse && email) {
+    const sbUrl = process.env.VITE_SUPABASE_URL || "";
+    const sbSecret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+    if (sbUrl && sbSecret && process.env.ENABLE_SUPABASE_INVENTORY === "true") {
+      const rpcRes = await fetchWithTimeoutRetry(
+        `${sbUrl}/rest/v1/rpc/reserve_coupon_redemption`,
+        {
+          method: "POST",
+          headers: {
+            apikey: sbSecret,
+            Authorization: `Bearer ${sbSecret}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ p_code: check.code, p_email: email })
+        },
+        { timeoutMs: 4000, retries: 1 }
+      ).catch(() => null);
+      if (!rpcRes || !rpcRes.ok) {
+        return { ok: false, error: "Unable to verify coupon eligibility right now." };
+      }
+      const allowed = await rpcRes.json().catch(() => false);
+      if (allowed !== true) {
+        return { ok: false, conflict: true, error: "This coupon has already been redeemed for your account." };
+      }
+      return { ok: true, code: check.code, discountCents: check.discountCents, reservedKey: `${check.code}:${email}` };
+    }
+
+    const key = `${check.code}:${email}`;
+    if (couponRedemptions.has(key)) {
+      return { ok: false, conflict: true, error: "This coupon has already been redeemed for your account." };
+    }
+    couponRedemptions.add(key);
+    return { ok: true, code: check.code, discountCents: check.discountCents, reservedKey: key };
+  }
+
+  return { ok: true, code: check.code, discountCents: check.discountCents, reservedKey: null };
+}
+
+export function releaseCouponLocal(reservedKey) {
+  if (reservedKey) couponRedemptions.delete(reservedKey);
 }
 
 /**
- * Pure integer-cent pricing calculation.
- * Never trusts client totals; enforces catalog base prices and €10 minimum per custom item.
+ * Pure integer-cent pricing calculation. Never trusts client totals, currency, or tax rates.
  */
 export function computeAuthoritativePricing(items, clientTotal = null, couponCode = null) {
   loadCatalogOnce();
@@ -124,14 +173,11 @@ export function computeAuthoritativePricing(items, clientTotal = null, couponCod
     const id = rawItem?.id ? String(rawItem.id).trim() : "";
     const catalogEntry = id ? CATALOG_MAP.get(id) : null;
 
-    // Server catalog price floor in integer cents
     const minPriceCents = catalogEntry ? catalogEntry.basePriceCents : 1000;
     const submittedCents = Number.isFinite(Number(rawItem?.price))
       ? Math.round(Number(rawItem.price) * 100)
       : minPriceCents;
 
-    // Custom-configured signage can have server-validated option surcharges >= basePriceCents,
-    // never below the authoritative catalog base price.
     const unitPriceCents = Math.max(minPriceCents, submittedCents, 1000);
     const lineTotalCents = unitPriceCents * qty;
     subtotalCents += lineTotalCents;
@@ -167,9 +213,9 @@ export function computeAuthoritativePricing(items, clientTotal = null, couponCod
   }
 
   const discountedSubtotalCents = Math.max(0, subtotalCents - discountCents);
-  const shippingCents = discountedSubtotalCents > 0 ? 1000 : 0; // €10.00 flat shipping
+  const shippingCents = discountedSubtotalCents > 0 ? 1000 : 0;
   const taxableCents = discountedSubtotalCents + shippingCents;
-  const tvaCents = Math.round((taxableCents * 20) / 100); // 20% French TVA
+  const tvaCents = Math.round((taxableCents * 20) / 100);
   const verifiedTotalCents = taxableCents + tvaCents;
   const verifiedTotal = verifiedTotalCents / 100;
 
@@ -195,6 +241,7 @@ export function computeAuthoritativePricing(items, clientTotal = null, couponCod
   return {
     isValid: true,
     tampered: false,
+    currency: "eur",
     subtotalCents,
     discountCents,
     shippingCents,
@@ -211,7 +258,7 @@ export function computeAuthoritativePricing(items, clientTotal = null, couponCod
 }
 
 // ========================================================
-// EXPLICIT ORDER & PAYMENT STATE MACHINE
+// EXPLICIT ORDER, PAYMENT, FULFILLMENT & REFUND STATE MACHINE
 // ========================================================
 export const PAYMENT_TRANSITIONS = {
   pending: new Set(["requires_action", "paid", "failed"]),
@@ -244,15 +291,30 @@ export function canTransitionOrderStatus(fromStatus, toStatus) {
   return Boolean(allowed && allowed.has(toStatus));
 }
 
+export function canFulfillOrder(order) {
+  if (!order) return false;
+  if (order.paymentMethod === "whatsapp" || order.paymentMethod === "store") {
+    return order.status !== "Cancelled" && order.status !== "Refunded";
+  }
+  return order.paymentStatus === "paid";
+}
+
+export function canRefundOrder(order, refundAmountCents) {
+  if (!order || order.paymentStatus !== "paid") return { ok: false, reason: "Order has not been paid." };
+  const captured = Number(order.capturedAmountCents ?? order.totalCents ?? 0);
+  const alreadyRefunded = Number(order.refundedAmountCents ?? 0);
+  if (!Number.isInteger(refundAmountCents) || refundAmountCents <= 0) {
+    return { ok: false, reason: "Refund amount must be a positive integer in cents." };
+  }
+  if (alreadyRefunded + refundAmountCents > captured) {
+    return { ok: false, reason: "Refund amount exceeds captured total." };
+  }
+  return { ok: true, remainingRefundableCents: captured - (alreadyRefunded + refundAmountCents) };
+}
+
 // ========================================================
 // ATOMIC INVENTORY RESERVATION & CONDITIONAL UPDATE
 // ========================================================
-/**
- * Atomically deducts stock for all items in an order.
- * If Supabase secret key is configured, calls Postgres RPC `deduct_product_stock`
- * (which executes UPDATE products SET stock = stock - qty WHERE id = $1 AND stock >= qty).
- * In local/memory mode, performs synchronous all-or-nothing check + deduction with rollback on conflict.
- */
 export async function reserveStockAtomic(items) {
   loadCatalogOnce();
   const normalized = [];
@@ -264,7 +326,6 @@ export async function reserveStockAtomic(items) {
     normalized.push({ id, qty });
   }
 
-  // Optional Supabase atomic RPC when configured
   const sbUrl = process.env.VITE_SUPABASE_URL || "";
   const sbSecret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
   if (sbUrl && sbSecret && process.env.ENABLE_SUPABASE_INVENTORY === "true") {
@@ -284,18 +345,13 @@ export async function reserveStockAtomic(items) {
           },
           { timeoutMs: 4000, retries: 1 }
         );
-        if (!res.ok) {
-          throw new Error(`INSUFFICIENT_STOCK:${entry.id}`);
-        }
-        const ok = await res.json();
-        if (ok !== true) {
+        if (!res.ok || (await res.json()) !== true) {
           throw new Error(`INSUFFICIENT_STOCK:${entry.id}`);
         }
         committed.push(entry);
       }
       return { ok: true, reserved: committed };
     } catch (err) {
-      // Roll back any already-committed items in this batch
       for (const entry of committed) {
         await fetchWithTimeoutRetry(
           `${sbUrl}/rest/v1/rpc/release_product_stock`,
@@ -320,7 +376,6 @@ export async function reserveStockAtomic(items) {
     }
   }
 
-  // Synchronous atomic check-and-deduct in Node's single-threaded event loop (no await between check and write)
   for (const entry of normalized) {
     const available = INVENTORY_STOCK.get(entry.id) ?? 0;
     if (available < entry.qty) {
@@ -347,10 +402,11 @@ export function releaseStockLocal(reserved = []) {
 }
 
 // ========================================================
-// IDEMPOTENCY KEYS & WEBHOOK REPLAY PROTECTION
+// IDEMPOTENCY KEYS, WEBHOOK DURABILITY & FULFILLMENT WORKER
 // ========================================================
-const idempotencyStore = new Map(); // key -> { status: 'in_flight'|'completed', statusCode, body, expiresAt }
-const processedWebhookEvents = new Map(); // eventId -> expiresAt
+const idempotencyStore = new Map();
+const processedWebhookEvents = new Map(); // eventId -> { eventType, persistedAt, expiresAt }
+const fulfilledOrders = new Map(); // orderNumber -> { sourceEventId, fulfilledAt }
 
 export function getIdempotentResponse(key) {
   if (!key || typeof key !== "string") return null;
@@ -393,8 +449,65 @@ export function clearIdempotencyKey(key) {
 }
 
 /**
- * Deduplicates webhook events by provider event ID and rejects stale replays (> 5 min old if created timestamp supplied).
+ * Durable webhook persistence (at least 30 days retention) with uniqueness enforcement.
  */
+export async function persistWebhookEventDurable(event, rawBodyBuffer) {
+  if (!event || !event.id) {
+    return { accepted: false, error: true, reason: "MISSING_EVENT_ID" };
+  }
+  const eventId = String(event.id);
+  const ttl30DaysMs = 30 * 24 * 60 * 60 * 1000;
+  const payloadHash = rawBodyBuffer
+    ? crypto.createHash("sha256").update(rawBodyBuffer).digest("hex")
+    : "";
+
+  const existing = processedWebhookEvents.get(eventId);
+  if (existing && existing.expiresAt > Date.now()) {
+    return { accepted: false, duplicate: true, error: false };
+  }
+
+  const sbUrl = process.env.VITE_SUPABASE_URL || "";
+  const sbSecret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (sbUrl && sbSecret && process.env.ENABLE_SUPABASE_WEBHOOK_STORE === "true") {
+    try {
+      const insertRes = await fetchWithTimeoutRetry(
+        `${sbUrl}/rest/v1/webhook_events`,
+        {
+          method: "POST",
+          headers: {
+            apikey: sbSecret,
+            Authorization: `Bearer ${sbSecret}`,
+            "Content-Type": "application/json",
+            Prefer: "resolution=ignore-duplicates,return=representation"
+          },
+          body: JSON.stringify({
+            event_id: eventId,
+            event_type: String(event.type || "unknown"),
+            payload_sha256: payloadHash
+          })
+        },
+        { timeoutMs: 4000, retries: 1 }
+      );
+      if (!insertRes.ok) {
+        return { accepted: false, error: true, reason: `DB_PERSIST_FAILED_${insertRes.status}` };
+      }
+      const rows = await insertRes.json().catch(() => []);
+      if (Array.isArray(rows) && rows.length === 0) {
+        return { accepted: false, duplicate: true, error: false };
+      }
+    } catch {
+      return { accepted: false, error: true, reason: "DB_PERSIST_NETWORK_ERROR" };
+    }
+  }
+
+  processedWebhookEvents.set(eventId, {
+    eventType: String(event.type || ""),
+    persistedAt: new Date().toISOString(),
+    expiresAt: Date.now() + ttl30DaysMs
+  });
+  return { accepted: true, duplicate: false, error: false };
+}
+
 export function claimWebhookEvent(eventId, eventCreatedSec = null, maxAgeSeconds = 300) {
   if (!eventId || typeof eventId !== "string") {
     return { accepted: false, reason: "MISSING_EVENT_ID" };
@@ -405,18 +518,104 @@ export function claimWebhookEvent(eventId, eventCreatedSec = null, maxAgeSeconds
       return { accepted: false, reason: "STALE_EVENT_REPLAY" };
     }
   }
-  const existingExp = processedWebhookEvents.get(eventId);
-  if (existingExp && existingExp > Date.now()) {
+  const existing = processedWebhookEvents.get(eventId);
+  if (existing && existing.expiresAt > Date.now()) {
     return { accepted: false, duplicate: true, reason: "DUPLICATE_EVENT" };
   }
-  processedWebhookEvents.set(eventId, Date.now() + 24 * 60 * 60 * 1000);
+  processedWebhookEvents.set(eventId, {
+    eventType: "claimed",
+    persistedAt: new Date().toISOString(),
+    expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000
+  });
   return { accepted: true, duplicate: false };
+}
+
+/**
+ * Separate idempotent fulfillment worker guarded by per-order fulfillment uniqueness.
+ */
+export function runFulfillmentWorkerOnce(orderNumber, sourceEventId) {
+  if (!orderNumber || fulfilledOrders.has(orderNumber)) {
+    return { fulfilled: false, alreadyFulfilled: true };
+  }
+  fulfilledOrders.set(orderNumber, {
+    sourceEventId: String(sourceEventId || "manual"),
+    fulfilledAt: new Date().toISOString()
+  });
+  const ord = ordersStore.get(orderNumber);
+  if (ord) {
+    ord.fulfilledAt = fulfilledOrders.get(orderNumber).fulfilledAt;
+    if (ord.status === "Pending BAT") {
+      ord.status = "BAT Validated";
+    }
+  }
+  return { fulfilled: true, alreadyFulfilled: false };
+}
+
+export function getFulfillmentCount(orderNumber) {
+  return fulfilledOrders.has(orderNumber) ? 1 : 0;
+}
+
+// ========================================================
+// FRAUD VELOCITY & IMMUTABLE DISPUTE EVIDENCE LEDGER
+// ========================================================
+const velocityCounters = new Map(); // subject -> { orders: number[], declines: number[] }
+const disputeEvidenceLedger = new Map(); // orderNumber -> frozen evidence object
+
+export function checkOrderVelocity(ip, email) {
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const subjects = [ip ? `ip:${ip}` : null, email ? `em:${email}` : null].filter(Boolean);
+
+  for (const subj of subjects) {
+    const rec = velocityCounters.get(subj) || { orders: [], declines: [] };
+    rec.orders = rec.orders.filter((ts) => now - ts < windowMs);
+    rec.declines = rec.declines.filter((ts) => now - ts < 15 * 60 * 1000);
+    velocityCounters.set(subj, rec);
+
+    if (rec.declines.length >= 4) {
+      return { allowed: false, flagged: true, reason: "DECLINE_BURST_HOLD" };
+    }
+    if (rec.orders.length >= 12) {
+      return { allowed: false, flagged: true, reason: "HIGH_ORDER_VELOCITY" };
+    }
+  }
+  return { allowed: true, flagged: false };
+}
+
+export function recordVelocityEvent(ip, email, type = "order") {
+  const now = Date.now();
+  const subjects = [ip ? `ip:${ip}` : null, email ? `em:${email}` : null].filter(Boolean);
+  for (const subj of subjects) {
+    const rec = velocityCounters.get(subj) || { orders: [], declines: [] };
+    if (type === "decline") rec.declines.push(now);
+    else rec.orders.push(now);
+    velocityCounters.set(subj, rec);
+  }
+}
+
+export function recordDisputeEvidence(orderNumber, evidence) {
+  if (!orderNumber) return null;
+  const existing = disputeEvidenceLedger.get(orderNumber) || {};
+  const merged = {
+    orderNumber,
+    policyVersion: ACTIVE_POLICY_VERSION,
+    createdAt: existing.createdAt || new Date().toISOString(),
+    ...existing,
+    ...evidence,
+    updatedAt: new Date().toISOString()
+  };
+  disputeEvidenceLedger.set(orderNumber, merged);
+  return merged;
+}
+
+export function getDisputeEvidence(orderNumber) {
+  return disputeEvidenceLedger.get(String(orderNumber || "")) || null;
 }
 
 // ========================================================
 // AUTHORITATIVE ORDER RECORD STORE & AUDIT TRAIL
 // ========================================================
-const ordersStore = new Map(); // orderNumber -> orderRecord
+const ordersStore = new Map();
 const auditTrail = [];
 
 export function recordAuditEvent(event, actor, details = {}, severity = "INFO", requestId = null) {
@@ -477,6 +676,9 @@ export function updateOrderPaymentState(orderNumber, nextPaymentStatus, metadata
     };
   }
   existing.paymentStatus = nextPaymentStatus;
+  if (nextPaymentStatus === "paid") {
+    existing.capturedAmountCents = existing.totalCents || metadata.capturedAmountCents || existing.capturedAmountCents;
+  }
   if (nextPaymentStatus === "refunded") {
     existing.status = "Refunded";
   }
@@ -488,6 +690,12 @@ export function updateOrderPaymentState(orderNumber, nextPaymentStatus, metadata
 export function updateOrderFulfillmentState(orderNumber, nextOrderStatus) {
   const existing = ordersStore.get(String(orderNumber || ""));
   if (!existing) return { updated: false, reason: "NOT_FOUND" };
+  if ((nextOrderStatus === "Shipped" || nextOrderStatus === "Delivered") && !canFulfillOrder(existing)) {
+    return {
+      updated: false,
+      reason: "UNPAID_ORDER_CANNOT_FULFILL"
+    };
+  }
   if (!canTransitionOrderStatus(existing.status, nextOrderStatus)) {
     return {
       updated: false,

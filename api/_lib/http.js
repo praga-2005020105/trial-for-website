@@ -16,24 +16,45 @@ const SENSITIVE_KEYS = new Set([
   "apikey",
   "authorization",
   "cookie",
+  "setcookie",
+  "xcsrftoken",
+  "stripesignature",
   "cardnumber",
+  "pan",
   "cvv",
   "cvc",
   "stripetoken",
   "paymentmethodid",
-  "clientsecret"
+  "clientsecret",
+  "mfacode",
+  "totp"
 ]);
 
 /**
- * Redacts sensitive fields, emails (partially), and payment tokens before logging.
+ * Constant-time string comparison using crypto.timingSafeEqual on equal-length Buffers.
+ */
+export function timingSafeCompare(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length || bufA.length === 0) {
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Redacts sensitive fields, PAN-like sequences, emails (partially), and payment tokens before logging.
  */
 export function redactPII(value, depth = 0) {
   if (depth > 5 || value === null || value === undefined) return value;
   if (typeof value === "string") {
-    if (value.length > 20 && /^(sk_|pk_|whsec_|sb_secret_|eyJ|mse_v2\.)/.test(value)) {
+    if (value.length > 20 && /^(sk_|pk_|whsec_|sb_secret_|eyJ|mse_v2\.|Bearer\s)/i.test(value.trim())) {
       return "[REDACTED_SECRET]";
     }
-    return value.replace(/([a-zA-Z0-9._%+-]{2})[a-zA-Z0-9._%+-]*@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, "$1***@$2");
+    let out = value.replace(/([a-zA-Z0-9._%+-]{2})[a-zA-Z0-9._%+-]*@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, "$1***@$2");
+    out = out.replace(/\b(?:\d[ -]?){13,19}\b/g, "[REDACTED_PAN]");
+    return out;
   }
   if (Array.isArray(value)) {
     return value.slice(0, 20).map((item) => redactPII(item, depth + 1));
@@ -86,7 +107,6 @@ export function logStructured(level, event, details = {}, requestId = null) {
 
 /**
  * Schema-based input validator.
- * Field rules: { type, required, min, max, minLength, maxLength, pattern, enum, items, properties, default }
  */
 export function validateSchema(data, schema, path = "body") {
   const errors = [];

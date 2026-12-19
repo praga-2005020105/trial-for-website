@@ -5,7 +5,7 @@
  */
 
 import Stripe from "stripe";
-import { applyProductionCors, enforceRateLimit } from "../_lib/route-guard.js";
+import { applyProductionCors, enforceRateLimit, getClientIp } from "../_lib/route-guard.js";
 import {
   getOrCreateRequestId,
   validateSchema,
@@ -13,7 +13,10 @@ import {
   fetchWithTimeoutRetry
 } from "../_lib/http.js";
 import {
+  ACTIVE_POLICY_VERSION,
   computeAuthoritativePricing,
+  reserveCouponAtomic,
+  releaseCouponLocal,
   reserveStockAtomic,
   releaseStockLocal,
   reserveIdempotencyKey,
@@ -22,6 +25,10 @@ import {
   saveOrderRecord,
   getOrderRecord,
   updateOrderPaymentState,
+  runFulfillmentWorkerOnce,
+  checkOrderVelocity,
+  recordVelocityEvent,
+  recordDisputeEvidence,
   recordAuditEvent
 } from "../_lib/commerce.js";
 
@@ -39,6 +46,10 @@ const CHECKOUT_SCHEMA = {
     paymentIntentId: { type: "string", maxLength: 120 },
     stripeToken: { type: "string", maxLength: 120 },
     orderNumber: { type: "string", maxLength: 64 },
+    policyAccepted: { type: "boolean" },
+    policyVersion: { type: "string", maxLength: 40 },
+    captchaToken: { type: "string", maxLength: 2048 },
+    billingCountry: { type: "string", maxLength: 80 },
     total: { type: "number", min: 0 },
     cardNumber: { type: "string", maxLength: 32 },
     simulateFailure: { type: "boolean" },
@@ -53,6 +64,7 @@ const CHECKOUT_SCHEMA = {
         phone: { type: "string", maxLength: 40 },
         address: { type: "string", maxLength: 200 },
         city: { type: "string", maxLength: 100 },
+        postcode: { type: "string", maxLength: 30 },
         country: { type: "string", maxLength: 80 }
       }
     },
@@ -73,6 +85,29 @@ const CHECKOUT_SCHEMA = {
   }
 };
 
+async function verifyCaptchaIfConfigured(token, ip) {
+  const secret = process.env.TURNSTILE_SECRET_KEY || process.env.CAPTCHA_SECRET_KEY || "";
+  if (!secret) return { ok: true };
+  if (!token || typeof token !== "string") {
+    return { ok: false, error: "Bot verification check required. Please refresh and try again." };
+  }
+  try {
+    const res = await fetchWithTimeoutRetry(
+      "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ secret, response: token, remoteip: ip || "" })
+      },
+      { timeoutMs: 4000, retries: 1 }
+    );
+    const data = await res.json().catch(() => ({}));
+    return data.success ? { ok: true } : { ok: false, error: "Bot verification failed." };
+  } catch {
+    return { ok: false, error: "Unable to verify security challenge. Please retry." };
+  }
+}
+
 export default async function handler(req, res) {
   const requestId = getOrCreateRequestId(req, res);
 
@@ -85,7 +120,7 @@ export default async function handler(req, res) {
     return sendSafeError(res, 405, "Method not allowed. Please submit via POST.", requestId);
   }
 
-  // Per-IP rate limit
+  // Per-IP & per-device/session rate limiting
   const ipRate = await enforceRateLimit(req, res, {
     prefix: "checkout_process_ip",
     max: 15,
@@ -94,31 +129,64 @@ export default async function handler(req, res) {
   });
   if (!ipRate.allowed) return;
 
+  const deviceHeader = req.headers?.["x-device-id"];
+  if (typeof deviceHeader === "string" && deviceHeader.trim()) {
+    const devRate = await enforceRateLimit(req, res, {
+      prefix: "checkout_process_dev",
+      identifier: `dev:${deviceHeader.trim().slice(0, 64)}`,
+      max: 15,
+      windowSeconds: 600,
+      message: "Too many checkout attempts from this device."
+    });
+    if (!devRate.allowed) return;
+  }
+
   try {
     const rawBody = req.body || {};
+    const clientIp = getClientIp(req);
 
-    // Verify 3DS PaymentIntent branch
+    // Explicitly verify 3DS PaymentIntent completion (respects webhook-first truth if already paid)
     if (rawBody.action === "verify_intent") {
       const paymentIntentId = String(rawBody.paymentIntentId || "").trim();
+      const orderNum = String(rawBody.orderNumber || "").trim();
+
+      const existingOrder = orderNum ? getOrderRecord(orderNum) : null;
+      if (existingOrder && existingOrder.paymentStatus === "paid") {
+        return res.status(200).json({
+          success: true,
+          orderNumber: existingOrder.orderNumber,
+          paymentIntentId: existingOrder.paymentIntentId || paymentIntentId,
+          verifiedTotal: existingOrder.total,
+          paymentStatus: "paid",
+          message: "Payment already verified via signed webhook."
+        });
+      }
+
       if (!stripe || !paymentIntentId) {
         return sendSafeError(res, 400, "Missing Stripe PaymentIntent verification reference.", requestId);
       }
 
       try {
         const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
-        const orderNumber = intent.metadata?.orderNumber || String(rawBody.orderNumber || "");
+        const targetOrderNum = intent.metadata?.orderNumber || orderNum;
 
         if (intent.status === "succeeded") {
-          if (orderNumber && getOrderRecord(orderNumber)) {
-            updateOrderPaymentState(orderNumber, "paid", {
+          if (targetOrderNum && getOrderRecord(targetOrderNum)) {
+            updateOrderPaymentState(targetOrderNum, "paid", {
               paymentIntentId: intent.id,
-              chargeId: intent.latest_charge
+              chargeId: intent.latest_charge,
+              capturedAmountCents: intent.amount_received || intent.amount
+            });
+            runFulfillmentWorkerOnce(targetOrderNum, intent.id);
+            recordDisputeEvidence(targetOrderNum, {
+              threeDSStatus: "challenge_completed",
+              riskStatus: "verified"
             });
           }
-          recordAuditEvent("PAYMENT_3DS_VERIFIED", intent.receipt_email || "customer", { orderNumber, paymentIntentId: intent.id }, "INFO", requestId);
+          recordAuditEvent("PAYMENT_3DS_VERIFIED", intent.receipt_email || "customer", { orderNumber: targetOrderNum, paymentIntentId: intent.id }, "INFO", requestId);
           return res.status(200).json({
             success: true,
-            orderNumber: orderNumber || "ORD-" + Date.now().toString(36).toUpperCase(),
+            orderNumber: targetOrderNum,
             paymentIntentId: intent.id,
             chargeId: intent.latest_charge,
             paymentStatus: "paid",
@@ -127,6 +195,7 @@ export default async function handler(req, res) {
         }
         return res.status(402).json({
           success: false,
+          outcome: intent.status,
           error: "3D Secure authentication did not complete. Please retry or use another card."
         });
       } catch (verifyErr) {
@@ -135,7 +204,7 @@ export default async function handler(req, res) {
       }
     }
 
-    // Schema validation for order creation
+    // Schema allowlist validation
     const validation = validateSchema(rawBody, CHECKOUT_SCHEMA, "checkout");
     if (!validation.valid) {
       return res.status(400).json({
@@ -159,15 +228,28 @@ export default async function handler(req, res) {
     });
     if (!accountRate.allowed) return;
 
-    // Idempotency key enforcement
+    // Velocity & CAPTCHA checks
+    const velocity = checkOrderVelocity(clientIp, email);
+    if (!velocity.allowed) {
+      recordAuditEvent("FRAUD_VELOCITY_BLOCK", email, { reason: velocity.reason, ip: clientIp }, "CRITICAL", requestId);
+      return sendSafeError(res, 429, "Checkout temporarily paused due to unusual activity. Please contact our workshop.", requestId);
+    }
+
+    const captcha = await verifyCaptchaIfConfigured(data.captchaToken, clientIp);
+    if (!captcha.ok) {
+      return sendSafeError(res, 403, captcha.error, requestId);
+    }
+
+    // Idempotency key enforcement (derived from client header/key or order number)
     const headerKey = req.headers?.["idempotency-key"] || req.headers?.["Idempotency-Key"];
     const idempotencyKey =
       (typeof headerKey === "string" && headerKey.trim()) ||
       data.idempotencyKey ||
       null;
 
-    if (idempotencyKey) {
-      const idem = reserveIdempotencyKey(`checkout:${email}:${idempotencyKey}`);
+    const idemScopeKey = idempotencyKey ? `checkout:${email}:${idempotencyKey}` : null;
+    if (idemScopeKey) {
+      const idem = reserveIdempotencyKey(idemScopeKey);
       if (!idem.acquired) {
         if (idem.existing?.status === "completed") {
           return res.status(idem.existing.statusCode).json({
@@ -179,9 +261,7 @@ export default async function handler(req, res) {
       }
     }
 
-    const idemScopeKey = idempotencyKey ? `checkout:${email}:${idempotencyKey}` : null;
-
-    // 1. Server-side integer-cent pricing & coupon verification
+    // 1. Zero-Trust Integer-Cent Pricing Verification
     const pricing = computeAuthoritativePricing(data.items, data.total, data.couponCode);
     if (!pricing.isValid) {
       if (idemScopeKey) clearIdempotencyKey(idemScopeKey);
@@ -196,9 +276,22 @@ export default async function handler(req, res) {
       });
     }
 
-    // 2. Atomic stock reservation (conditional decrement with automatic rollback on conflict)
+    // 2. Single-Use Coupon Atomic Reservation
+    const couponRes = await reserveCouponAtomic(data.couponCode, email, pricing.subtotalCents);
+    if (!couponRes.ok) {
+      if (idemScopeKey) clearIdempotencyKey(idemScopeKey);
+      return res.status(couponRes.conflict ? 409 : 400).json({
+        success: false,
+        stayOnPage: true,
+        error: couponRes.error,
+        requestId
+      });
+    }
+
+    // 3. Atomic Stock Reservation
     const stockResult = await reserveStockAtomic(data.items);
     if (!stockResult.ok) {
+      releaseCouponLocal(couponRes.reservedKey);
       if (idemScopeKey) clearIdempotencyKey(idemScopeKey);
       recordAuditEvent("STOCK_CONFLICT", email, { conflictItemId: stockResult.conflictItemId }, "WARNING", requestId);
       return res.status(409).json({
@@ -215,12 +308,36 @@ export default async function handler(req, res) {
     const amountInCents = pricing.verifiedTotalCents;
     const finalAmount = pricing.verifiedTotal;
 
+    const shippingCountry = String(data.customer.country || "France").trim();
+    const billingCountry = String(data.billingCountry || shippingCountry).trim();
+    const countryMismatch = Boolean(billingCountry && shippingCountry && billingCountry.toLowerCase() !== shippingCountry.toLowerCase());
+
+    recordDisputeEvidence(orderNumber, {
+      customerEmail: email,
+      ipAddress: clientIp,
+      userAgent: String(req.headers?.["user-agent"] || "").slice(0, 180),
+      policyVersion: data.policyVersion || ACTIVE_POLICY_VERSION,
+      termsAcceptedAt: new Date().toISOString(),
+      billingCountry,
+      shippingCountry,
+      countryMismatch,
+      threeDSStatus: data.payment === "card" ? "pending_or_frictionless" : "not_applicable",
+      riskStatus: countryMismatch ? "country_mismatch_review" : "normal"
+    });
+    recordVelocityEvent(clientIp, email, "order");
+
+    const rollbackReservations = () => {
+      releaseStockLocal(stockResult.reserved);
+      releaseCouponLocal(couponRes.reservedKey);
+      if (idemScopeKey) clearIdempotencyKey(idemScopeKey);
+    };
+
     const respondSuccess = (statusCode, payload) => {
       if (idemScopeKey) completeIdempotencyKey(idemScopeKey, statusCode, payload);
       return res.status(statusCode).json(payload);
     };
 
-    // 3. Direct Workshop Order (WhatsApp) or In-Store
+    // 4. Direct Workshop Order (WhatsApp) or In-Store
     if (data.payment === "whatsapp" || data.payment === "store") {
       saveOrderRecord({
         orderNumber,
@@ -245,11 +362,12 @@ export default async function handler(req, res) {
         verifiedTotalCents: amountInCents,
         paymentStatus: "pending",
         status: "Pending BAT",
+        countryMismatch,
         message: "Order placed for direct workshop confirmation."
       });
     }
 
-    // 4. PayPal simulated test mode (never marks paid; awaits confirmation)
+    // 5. PayPal simulated test mode (never marks paid without gateway confirmation)
     if (data.payment === "paypal") {
       saveOrderRecord({
         orderNumber,
@@ -279,11 +397,10 @@ export default async function handler(req, res) {
       });
     }
 
-    // 5. Real Stripe PaymentIntent Processing
+    // 6. Real Stripe PaymentIntent Processing (with full 3DS2 context & derived idempotency)
     if (stripe) {
       if (!data.paymentMethodId && !data.stripeToken) {
-        releaseStockLocal(stockResult.reserved);
-        if (idemScopeKey) clearIdempotencyKey(idemScopeKey);
+        rollbackReservations();
         return sendSafeError(res, 400, "Missing encrypted payment token from Stripe. Please re-enter your card details.", requestId);
       }
 
@@ -295,9 +412,20 @@ export default async function handler(req, res) {
           confirm: true,
           description: `Commande ${orderNumber} — Atelier MY STICKERZ ENSEIGNE`,
           receipt_email: email,
+          shipping: {
+            name: `${data.customer.firstName || ""} ${data.customer.lastName || ""}`.trim() || "Client",
+            phone: data.customer.phone || undefined,
+            address: {
+              line1: data.customer.address || "Atelier",
+              city: data.customer.city || "",
+              postal_code: data.customer.postcode || "",
+              country: shippingCountry.length === 2 ? shippingCountry.toUpperCase() : "FR"
+            }
+          },
           metadata: {
             orderNumber,
-            customerName: `${data.customer.firstName || ""} ${data.customer.lastName || ""}`.trim().slice(0, 100),
+            policyVersion: ACTIVE_POLICY_VERSION,
+            countryMismatch: String(countryMismatch),
             itemCount: String(pricing.lineItems.length)
           }
         };
@@ -311,8 +439,8 @@ export default async function handler(req, res) {
           };
         }
 
-        const stripeOpts = idempotencyKey ? { idempotencyKey: `pi_${orderNumber}_${idempotencyKey}` } : undefined;
-        const paymentIntent = await stripe.paymentIntents.create(intentParams, stripeOpts);
+        const stableStripeKey = idempotencyKey ? `pi_${idempotencyKey}` : `pi_${orderNumber}`;
+        const paymentIntent = await stripe.paymentIntents.create(intentParams, { idempotencyKey: stableStripeKey });
 
         if (paymentIntent.status === "requires_action" || paymentIntent.status === "requires_confirmation") {
           saveOrderRecord({
@@ -327,9 +455,11 @@ export default async function handler(req, res) {
             status: "Pending BAT",
             createdAt: new Date().toISOString()
           });
+          recordDisputeEvidence(orderNumber, { threeDSStatus: "challenge_required" });
           return respondSuccess(200, {
             success: false,
             requiresAction: true,
+            outcome: "challenge_required",
             clientSecret: paymentIntent.client_secret,
             paymentIntentId: paymentIntent.id,
             orderNumber
@@ -346,13 +476,17 @@ export default async function handler(req, res) {
             paymentMethod: "card",
             paymentIntentId: paymentIntent.id,
             chargeId: paymentIntent.latest_charge,
+            capturedAmountCents: paymentIntent.amount_received || amountInCents,
             paymentStatus: "paid",
             status: "Pending BAT",
             createdAt: new Date().toISOString()
           });
+          runFulfillmentWorkerOnce(orderNumber, paymentIntent.id);
+          recordDisputeEvidence(orderNumber, { threeDSStatus: "frictionless_authenticated", riskStatus: "normal" });
           recordAuditEvent("PAYMENT_CAPTURED", email, { orderNumber, totalCents: amountInCents, paymentIntentId: paymentIntent.id }, "INFO", requestId);
           return respondSuccess(200, {
             success: true,
+            outcome: "frictionless_success",
             orderNumber,
             verifiedTotal: finalAmount,
             verifiedTotalCents: amountInCents,
@@ -363,35 +497,35 @@ export default async function handler(req, res) {
           });
         }
 
-        releaseStockLocal(stockResult.reserved);
-        if (idemScopeKey) clearIdempotencyKey(idemScopeKey);
+        rollbackReservations();
+        recordVelocityEvent(clientIp, email, "decline");
         return sendSafeError(res, 402, "Payment could not be completed by your bank. Please retry or use another card.", requestId);
       } catch (stripeErr) {
-        releaseStockLocal(stockResult.reserved);
-        if (idemScopeKey) clearIdempotencyKey(idemScopeKey);
+        rollbackReservations();
+        recordVelocityEvent(clientIp, email, "decline");
         recordAuditEvent("STRIPE_CHARGE_FAILED", email, { orderNumber, code: stripeErr.code || "card_error" }, "WARNING", requestId);
         return sendSafeError(res, 402, "Card payment was declined. Please check your details or try another card.", requestId);
       }
     }
 
-    // 6. Fail-Closed in Production when STRIPE_SECRET_KEY is not configured
+    // 7. Fail-Closed in Production when STRIPE_SECRET_KEY is not configured
     const isProduction = process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
     if (isProduction) {
-      releaseStockLocal(stockResult.reserved);
-      if (idemScopeKey) clearIdempotencyKey(idemScopeKey);
+      rollbackReservations();
       return res.status(503).json({
         success: false,
         stayOnPage: true,
+        outcome: "unavailable",
         paymentNotConfigured: true,
         error: "Online card checkout is pending Stripe activation. No payment was taken — please select 'Direct Workshop Order (WhatsApp)' to confirm your order safely.",
         requestId
       });
     }
 
-    // 7. Local Non-Production Test Failure Simulation
+    // 8. Local Non-Production Test Failure Simulation
     if (data.cardNumber && data.cardNumber.endsWith("0002")) {
-      releaseStockLocal(stockResult.reserved);
-      if (idemScopeKey) clearIdempotencyKey(idemScopeKey);
+      rollbackReservations();
+      recordVelocityEvent(clientIp, email, "decline");
       return sendSafeError(res, 402, "Transaction declined (Test Failure Simulation).", requestId);
     }
 

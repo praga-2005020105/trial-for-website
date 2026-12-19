@@ -7,7 +7,7 @@
  */
 
 import crypto from "crypto";
-import { applyProductionCors, enforceRateLimit, verifyUserRequest } from "../_lib/route-guard.js";
+import { applyProductionCors, enforceRateLimit, verifyUserRequest, verifyCsrfRequest } from "../_lib/route-guard.js";
 import { getOrCreateRequestId, validateSchema, sendSafeError } from "../_lib/http.js";
 import { listOrdersForEmail, recordAuditEvent } from "../_lib/commerce.js";
 
@@ -115,6 +115,9 @@ export default async function handler(req, res) {
   }
 
   if (req.method === "DELETE") {
+    if (!verifyCsrfRequest(req)) {
+      return sendSafeError(res, 403, "Invalid CSRF token.", requestId);
+    }
     const orders = listOrdersForEmail(user.email);
     const anonymizedId = "anon_" + crypto.createHash("sha256").update(user.email).digest("hex").slice(0, 12);
     for (const ord of orders) {

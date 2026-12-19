@@ -15,6 +15,9 @@ export const PRODUCTION_ORIGIN =
 
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString("hex");
 const revokedJtis = new Map(); // jti -> expiresAtMs
+const adminLastActivity = new Map(); // jti -> lastActivityMs
+const failedLoginTracker = new Map(); // subject -> { count, lockedUntilMs }
+const ADMIN_IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15-minute admin idle timeout
 
 function getSigningSecret() {
   const configured =
@@ -88,8 +91,10 @@ export function revokeSignedToken(token) {
  */
 export function createSignedAdminToken(user, ttlSeconds = 3600) {
   const nowSec = Math.floor(Date.now() / 1000);
+  const jti = crypto.randomUUID();
+  adminLastActivity.set(jti, Date.now());
   return signPayload({
-    jti: crypto.randomUUID(),
+    jti,
     sub: String(user.email || "").toLowerCase(),
     name: user.name || "Workshop Admin",
     role: "admin",
@@ -120,6 +125,15 @@ export function createSignedUserToken(user, ttlSeconds = 3600) {
 export function verifySignedAdminToken(token) {
   const decoded = verifyTokenRaw(token);
   if (!decoded || decoded.role !== "admin") return null;
+  if (decoded.jti) {
+    const last = adminLastActivity.get(decoded.jti);
+    if (last && Date.now() - last > ADMIN_IDLE_TIMEOUT_MS) {
+      revokedJtis.set(decoded.jti, (decoded.exp || 0) * 1000);
+      adminLastActivity.delete(decoded.jti);
+      return null;
+    }
+    adminLastActivity.set(decoded.jti, Date.now());
+  }
   return {
     email: decoded.sub,
     name: decoded.name || "Workshop Admin",
@@ -174,24 +188,126 @@ export function verifyUserRequest(req) {
   return verifyAdminRequest(req);
 }
 
-export function setAdminSessionCookie(res, token, maxAgeSeconds = 3600) {
+export function setAdminSessionCookie(res, token, maxAgeSeconds = 900) {
   if (!res.setHeader) return;
   const isHttps = process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
   const secureFlag = isHttps ? "; Secure" : "";
-  res.setHeader(
-    "Set-Cookie",
-    `mse_admin_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}${secureFlag}`
-  );
+  const csrfToken = crypto.randomBytes(24).toString("hex");
+  res.setHeader("Set-Cookie", [
+    `mse_admin_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}${secureFlag}`,
+    `mse_csrf_token=${csrfToken}; Path=/; SameSite=Strict; Max-Age=${maxAgeSeconds}${secureFlag}`
+  ]);
+  return csrfToken;
 }
 
 export function clearAdminSessionCookie(res) {
   if (!res.setHeader) return;
   const isHttps = process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
   const secureFlag = isHttps ? "; Secure" : "";
-  res.setHeader(
-    "Set-Cookie",
-    `mse_admin_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secureFlag}`
-  );
+  res.setHeader("Set-Cookie", [
+    `mse_admin_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secureFlag}`,
+    `mse_csrf_token=; Path=/; SameSite=Strict; Max-Age=0${secureFlag}`
+  ]);
+}
+
+export function issueCsrfCookie(res) {
+  const csrfToken = crypto.randomBytes(24).toString("hex");
+  if (res?.setHeader) {
+    const isHttps = process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
+    const secureFlag = isHttps ? "; Secure" : "";
+    res.setHeader("Set-Cookie", `mse_csrf_token=${csrfToken}; Path=/; SameSite=Strict; Max-Age=3600${secureFlag}`);
+  }
+  return csrfToken;
+}
+
+/**
+ * Verifies double-submit CSRF token when cookie authentication is carried on state-changing requests.
+ */
+export function verifyCsrfRequest(req) {
+  const cookieHeader = req.headers?.cookie || "";
+  const hasAuthCookie = cookieHeader.includes("mse_admin_token=") || cookieHeader.includes("mse_user_token=");
+  if (!hasAuthCookie) return true; // Bearer/non-cookie API clients aren't vulnerable to browser CSRF
+
+  let cookieCsrf = "";
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    if (part.slice(0, idx).trim() === "mse_csrf_token") {
+      cookieCsrf = decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  const headerCsrf = String(req.headers?.["x-csrf-token"] || req.headers?.["X-CSRF-Token"] || "").trim();
+  if (!cookieCsrf || !headerCsrf) return false;
+  const b1 = Buffer.from(cookieCsrf, "utf8");
+  const b2 = Buffer.from(headerCsrf, "utf8");
+  return b1.length === b2.length && crypto.timingSafeEqual(b1, b2);
+}
+
+/**
+ * RFC 6238 TOTP (HMAC-SHA1, 6 digits, 30s step, ±1 window) using Base32 secret.
+ */
+export function verifyTotpCode(base32Secret, code) {
+  if (!base32Secret || !code) return false;
+  const cleanCode = String(code).trim();
+  if (!/^\d{6}$/.test(cleanCode)) return false;
+
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const cleanSecret = String(base32Secret).toUpperCase().replace(/[^A-Z2-7]/g, "");
+  let bits = "";
+  for (const ch of cleanSecret) {
+    const idx = alphabet.indexOf(ch);
+    if (idx !== -1) bits += idx.toString(2).padStart(5, "0");
+  }
+  const bytes = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) {
+    bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  }
+  const key = Buffer.from(bytes);
+  if (key.length === 0) return false;
+
+  const counter = Math.floor(Date.now() / 1000 / 30);
+  for (const offset of [-1, 0, 1]) {
+    const buf = Buffer.alloc(8);
+    buf.writeBigUInt64BE(BigInt(counter + offset));
+    const hmac = crypto.createHmac("sha1", key).update(buf).digest();
+    const pos = hmac[hmac.length - 1] & 0x0f;
+    const binary =
+      ((hmac[pos] & 0x7f) << 24) |
+      ((hmac[pos + 1] & 0xff) << 16) |
+      ((hmac[pos + 2] & 0xff) << 8) |
+      (hmac[pos + 3] & 0xff);
+    const otp = String(binary % 1000000).padStart(6, "0");
+    if (crypto.timingSafeEqual(Buffer.from(otp, "utf8"), Buffer.from(cleanCode, "utf8"))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isAccountLocked(subject) {
+  const key = String(subject || "").trim().toLowerCase();
+  const rec = failedLoginTracker.get(key);
+  if (!rec) return false;
+  if (rec.lockedUntilMs && Date.now() < rec.lockedUntilMs) return true;
+  if (rec.lockedUntilMs && Date.now() >= rec.lockedUntilMs) {
+    failedLoginTracker.delete(key);
+  }
+  return false;
+}
+
+export function recordFailedLogin(subject, maxAttempts = 10, lockDurationMs = 15 * 60 * 1000) {
+  const key = String(subject || "").trim().toLowerCase();
+  const rec = failedLoginTracker.get(key) || { count: 0, lockedUntilMs: 0 };
+  rec.count += 1;
+  if (rec.count >= maxAttempts) {
+    rec.lockedUntilMs = Date.now() + lockDurationMs;
+  }
+  failedLoginTracker.set(key, rec);
+  return rec;
+}
+
+export function clearFailedLogins(subject) {
+  failedLoginTracker.delete(String(subject || "").trim().toLowerCase());
 }
 
 const ALLOWED_CORS_ORIGINS = new Set([
@@ -205,7 +321,7 @@ const ALLOWED_CORS_ORIGINS = new Set([
 // Process-local fallback store used only when Redis/KV env vars are absent or unreachable
 const memoryRateStore = new Map();
 
-function getClientIp(req) {
+export function getClientIp(req) {
   const forwarded = req.headers?.["x-forwarded-for"] || "";
   if (typeof forwarded === "string" && forwarded.trim()) {
     return forwarded.split(",")[0].trim();
@@ -263,7 +379,7 @@ export function applyProductionCors(req, res, methods = ["GET", "POST", "OPTIONS
   if (res.setHeader) {
     res.setHeader("Access-Control-Allow-Origin", allowOrigin);
     res.setHeader("Access-Control-Allow-Methods", methods.join(", "));
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, X-Request-Id");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token, X-Device-Id, Idempotency-Key, X-Request-Id");
     res.setHeader("Access-Control-Allow-Credentials", "true");
     res.setHeader("Vary", "Origin");
   }

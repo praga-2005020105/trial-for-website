@@ -10,6 +10,7 @@ import {
   customerUsers,
   hashPassword,
   verifyPassword,
+  isStrongPassword,
   strictFormRateLimiter,
   sanitizePayload,
   detectSqlInjection,
@@ -23,7 +24,9 @@ import {
 import {
   createSignedUserToken,
   revokeSignedToken,
-  extractCookieToken
+  extractCookieToken,
+  verifyCsrfRequest,
+  issueCsrfCookie
 } from "../api/_lib/route-guard.js";
 import { getOrCreateRequestId, validateSchema, sendSafeError } from "../api/_lib/http.js";
 import { recordAuditEvent } from "../api/_lib/commerce.js";
@@ -33,10 +36,12 @@ import checkoutWebhookHandler from "../api/checkout/webhook.js";
 import authLoginHandler from "../api/auth/login.js";
 import authLogoutHandler from "../api/auth/logout.js";
 import authMeHandler from "../api/auth/me.js";
+import authCsrfHandler from "../api/auth/csrf.js";
 import adminOrdersHandler from "../api/admin/orders.js";
 import adminLogsHandler from "../api/admin/logs.js";
 import ordersHandler from "../api/orders/index.js";
 import accountHandler from "../api/account/index.js";
+import cspReportHandler from "../api/security/csp-report.js";
 
 function readRawRequestBody(req) {
   return new Promise((resolve) => {
@@ -170,10 +175,12 @@ export async function handleApiRequest(req, res) {
   if (pathname === "/api/auth/login") return authLoginHandler(req, res);
   if (pathname === "/api/auth/logout") return authLogoutHandler(req, res);
   if (pathname === "/api/auth/me") return authMeHandler(req, res);
+  if (pathname === "/api/auth/csrf") return authCsrfHandler(req, res);
   if (pathname === "/api/admin/orders") return adminOrdersHandler(req, res);
   if (pathname === "/api/admin/logs") return adminLogsHandler(req, res);
   if (pathname === "/api/orders" || pathname.startsWith("/api/orders/")) return ordersHandler(req, res);
   if (pathname === "/api/account") return accountHandler(req, res);
+  if (pathname === "/api/security/csp-report") return cspReportHandler(req, res);
 
   // 5. Customer Auth (Signup / Login / Logout / Forgot Password)
   if (pathname === "/api/auth/customer/signup" && method === "POST") {
@@ -190,17 +197,12 @@ export async function handleApiRequest(req, res) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || detectSqlInjection(email)) {
         return sendSafeError(res, 400, "Please provide a valid email address.", requestId);
       }
-      if (
-        password.length < 10 ||
-        !/[A-Z]/.test(password) ||
-        !/[0-9]/.test(password) ||
-        !/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/.test(password)
-      ) {
-        return sendSafeError(res, 400, "Password must be at least 10 characters and include 1 uppercase letter, 1 number, and 1 special symbol.", requestId);
+      if (!isStrongPassword(password, email)) {
+        return sendSafeError(res, 400, "Password must be at least 12 characters, include uppercase, lowercase, number, special symbol, and avoid common breached passwords.", requestId);
       }
 
       if (customerUsers.find((u) => u.email === email)) {
-        return sendSafeError(res, 409, "This email address is already registered. Please sign in.", requestId);
+        return sendSafeError(res, 409, "Unable to create account with those credentials.", requestId);
       }
 
       const { hash, salt } = hashPassword(password);
@@ -218,6 +220,7 @@ export async function handleApiRequest(req, res) {
 
       const token = createSignedUserToken(newCustomer, 3600);
       setCustomerSessionCookie(res, token, 3600);
+      issueCsrfCookie(res);
       recordAuditEvent("CUSTOMER_SIGNUP", email, {}, "INFO", requestId);
 
       return sendJson(res, 201, {
@@ -247,6 +250,7 @@ export async function handleApiRequest(req, res) {
 
       const token = createSignedUserToken(customer, 3600);
       setCustomerSessionCookie(res, token, 3600);
+      issueCsrfCookie(res);
       recordAuditEvent("CUSTOMER_AUTH_SUCCESS", email, {}, "INFO", requestId);
 
       return sendJson(res, 200, {
@@ -257,6 +261,9 @@ export async function handleApiRequest(req, res) {
   }
 
   if (pathname === "/api/auth/customer/logout" && method === "POST") {
+    if (!verifyCsrfRequest(req)) {
+      return sendSafeError(res, 403, "Invalid CSRF token.", requestId);
+    }
     const token = extractCookieToken(req, "mse_user_token") || getAuthToken(req);
     if (token) revokeSignedToken(token);
     clearCustomerSessionCookie(res);

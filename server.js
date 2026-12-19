@@ -45,9 +45,21 @@ app.use(cors({
   credentials: true
 }));
 
-// 1. Security Headers Middleware (CSP, HSTS, X-Frame-Options, Nosniff, etc.)
+// 0. Force HTTP-to-HTTPS redirect behind production TLS proxy
 app.use((req, res, next) => {
-  applySecurityHeaders(res);
+  const proto = req.headers["x-forwarded-proto"];
+  const host = String(req.headers.host || "");
+  const isLocal = host.startsWith("localhost") || host.startsWith("127.0.0.1");
+  if (process.env.NODE_ENV === "production" && !isLocal && proto === "http") {
+    return res.redirect(301, `https://${host}${req.originalUrl}`);
+  }
+  next();
+});
+
+// 1. Security Headers Middleware (Scoped stricter CSP on checkout)
+app.use((req, res, next) => {
+  const isCheckout = req.path === "/checkout" || req.path === "/checkout.html";
+  applySecurityHeaders(res, { isCheckout });
   next();
 });
 
@@ -72,7 +84,8 @@ app.use(express.static(__dirname, {
   dotfiles: "ignore",
   maxAge: "1d",
   setHeaders: (res, filePath) => {
-    applySecurityHeaders(res);
+    const isCheckout = path.basename(filePath) === "checkout.html";
+    applySecurityHeaders(res, { isCheckout });
     if (filePath.endsWith(".html")) {
       res.setHeader("Cache-Control", "no-cache");
     }
