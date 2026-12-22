@@ -7531,6 +7531,135 @@ a[href*="wa.me"].btn {
   border-radius: 4px;
 }
 
+/* =========================================================
+   AUDIT POLISH: ADMIN MOBILE, HEADER ICONS, SELECTS & AUTH FAB CLEARANCE
+========================================================= */
+/* Admin table alignment & overflow containment */
+.admin-layout,
+.admin-tab-pane {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: hidden;
+}
+
+.order-table td {
+  vertical-align: top;
+}
+
+.status-badge-pass {
+  white-space: nowrap;
+}
+
+/* Enforce single custom chevron arrow on customizer & form selects */
+.config-card select,
+.neon-step-section select,
+.form-group select {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  padding-right: 36px !important;
+  background-repeat: no-repeat !important;
+  background-position: right 12px center !important;
+  background-size: 14px !important;
+}
+
+.config-card select::-ms-expand,
+.neon-step-section select::-ms-expand,
+.form-group select::-ms-expand {
+  display: none;
+}
+
+.config-card select::picker-icon,
+.neon-step-section select::picker-icon,
+.form-group select::picker-icon {
+  display: none !important;
+  content: none !important;
+  width: 0 !important;
+  opacity: 0 !important;
+}
+
+:root[data-theme="dark"] .form-group select {
+  background-color: #0e1118 !important;
+  color: #f8fafc !important;
+  border-color: #2e364a !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+}
+
+/* Dark Mode Navbar Account/User icon contrast override */
+:root[data-theme="dark"] .nav-icons a.icon-btn,
+:root[data-theme="dark"] .nav-icons a.icon-btn i,
+:root[data-theme="dark"] .nav-icons button.icon-btn,
+:root[data-theme="dark"] .mobile-menu a {
+  color: #f1f5f9 !important;
+}
+
+@media (max-width: 768px) {
+  /* Hide duplicate navbar Logout button on mobile admin; dashboard header has Logout */
+  #adminLogoutTopBtn {
+    display: none !important;
+  }
+
+  /* Stack admin orders table cleanly as mobile cards with zero horizontal overflow */
+  .order-table {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    border: none !important;
+    background: transparent !important;
+  }
+
+  .order-table thead {
+    display: none;
+  }
+
+  .order-table tbody,
+  .order-table tr,
+  .order-table td {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+    max-width: 100% !important;
+  }
+
+  .order-table tr {
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+
+  :root[data-theme="dark"] .order-table tr {
+    background: #151822 !important;
+    border-color: #272d3d !important;
+  }
+
+  .order-table td {
+    padding: 6px 0 !important;
+    border: none !important;
+    word-break: break-word;
+  }
+
+  .order-status-select {
+    width: 100%;
+    padding: 8px 10px !important;
+  }
+
+  /* Auth mobile bottom FAB clearance so Remember Me label never touches WhatsApp button */
+  .auth-split-wrapper {
+    padding-bottom: 96px !important;
+  }
+
+  #customerLoginForm label:has(#loginRememberMe),
+  #customerRegisterForm label:has(#regTerms) {
+    padding-right: 54px;
+    align-items: flex-start !important;
+  }
+}
+
+
 
 
 
