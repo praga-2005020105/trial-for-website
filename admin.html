@@ -352,6 +352,31 @@
             });
         });
 
+        let activeCsrfToken = "";
+
+        function getCsrfTokenFromCookie() {
+            const match = (document.cookie || "").match(/(?:^|;\s*)mse_csrf_token=([^;]+)/);
+            return match ? decodeURIComponent(match[1]) : "";
+        }
+
+        async function ensureCsrfToken(forceRefresh = false) {
+            if (!forceRefresh) {
+                const existing = getCsrfTokenFromCookie() || activeCsrfToken;
+                if (existing) return existing;
+            }
+            try {
+                const res = await fetch("/api/auth/csrf", { credentials: "include" });
+                if (res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    if (data && data.csrfToken) {
+                        activeCsrfToken = data.csrfToken;
+                        return activeCsrfToken;
+                    }
+                }
+            } catch (e) {}
+            return getCsrfTokenFromCookie() || activeCsrfToken;
+        }
+
         async function checkSession() {
             localStorage.removeItem("mse_admin_token");
 
@@ -361,6 +386,7 @@
                 });
                 const data = await res.json();
                 if (res.ok && data.authenticated && data.session && data.session.role === "admin") {
+                    if (data.csrfToken) activeCsrfToken = data.csrfToken;
                     showDashboard(data.session);
                     return;
                 }
@@ -387,11 +413,6 @@
             loadLogs();
         }
 
-        function getCsrfTokenFromCookie() {
-            const match = (document.cookie || "").match(/(?:^|;\s*)mse_csrf_token=([^;]+)/);
-            return match ? decodeURIComponent(match[1]) : "";
-        }
-
         // Login Handler (Strict Server Verification + HttpOnly Cookie + Optional TOTP MFA)
         loginForm.addEventListener("submit", async function (e) {
             e.preventDefault();
@@ -412,6 +433,7 @@
 
                 const data = await res.json().catch(() => ({}));
                 if (res.ok && data.success) {
+                    if (data.csrfToken) activeCsrfToken = data.csrfToken;
                     localStorage.removeItem("mse_admin_token");
                     localStorage.removeItem("mse_admin_session");
                     showDashboard(data.user);
@@ -435,12 +457,14 @@
         // Logout
         async function doLogout() {
             try {
+                const csrfToken = await ensureCsrfToken();
                 await fetch("/api/auth/logout", {
                     method: "POST",
                     credentials: "include",
-                    headers: { "X-CSRF-Token": getCsrfTokenFromCookie() }
+                    headers: { "X-CSRF-Token": csrfToken }
                 });
             } catch (e) {}
+            activeCsrfToken = "";
             localStorage.removeItem("mse_admin_token");
             localStorage.removeItem("mse_admin_session");
             showLogin();
@@ -585,6 +609,8 @@
 
             try {
                 let orders = [];
+                let cloudSynced = null;
+                let cloudStatus = null;
 
                 // 1. Primary: Fetch all orders through protected Serverless Admin Orders API (HttpOnly cookie)
                 try {
@@ -593,9 +619,14 @@
                     });
                     if (res.ok) {
                         const data = await res.json();
+                        if (typeof data.cloudSynced === "boolean") cloudSynced = data.cloudSynced;
+                        if (data.cloudStatus) cloudStatus = data.cloudStatus;
                         if (data && Array.isArray(data.orders) && data.orders.length > 0) {
                             orders = data.orders;
                         }
+                    } else if (res.status === 401) {
+                        showLogin();
+                        return;
                     }
                 } catch (e) {
                     console.warn("[ADMIN] Serverless orders endpoint warning:", e);
@@ -620,10 +651,17 @@
                 }
 
                 if (statusBadge) {
-                    statusBadge.style.background = "#ecfdf5";
-                    statusBadge.style.color = "#065f46";
-                    statusBadge.style.borderColor = "#a7f3d0";
-                    statusBadge.innerHTML = `<span style="width:7px;height:7px;background:#10b981;border-radius:50%;display:inline-block;"></span> Supabase Cloud DB: Connected`;
+                    if (cloudSynced === false && cloudStatus) {
+                        statusBadge.style.background = "#fffbeb";
+                        statusBadge.style.color = "#92400e";
+                        statusBadge.style.borderColor = "#fde68a";
+                        statusBadge.innerHTML = `<span style="width:7px;height:7px;background:#f59e0b;border-radius:50%;display:inline-block;"></span> Supabase Key Warning (HTTP ${escapeHtml(String(cloudStatus))})`;
+                    } else {
+                        statusBadge.style.background = "#ecfdf5";
+                        statusBadge.style.color = "#065f46";
+                        statusBadge.style.borderColor = "#a7f3d0";
+                        statusBadge.innerHTML = `<span style="width:7px;height:7px;background:#10b981;border-radius:50%;display:inline-block;"></span> Supabase Cloud DB: Connected`;
+                    }
                 }
 
                 if (orders && orders.length > 0) {
@@ -653,7 +691,7 @@
                                 <td style="max-width:400px;">${itemsSummary || "Custom Signage"}</td>
                                 <td><strong>€${orderTotal}</strong></td>
                                 <td>
-                                    <span style="display:inline-block;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;background:#edf2f7;color:#2d3748;">
+                                    <span class="order-status-pill" style="display:inline-block;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;background:#edf2f7;color:#2d3748;">
                                         ${orderStatus}
                                     </span>
                                 </td>
@@ -677,49 +715,79 @@
                             const prevStatus = this.dataset.prevStatus || this.value;
                             const newStatus = this.value;
                             const row = this.closest("tr");
+                            const statusPill = row ? row.querySelector(".order-status-pill") : null;
 
                             // Optimistic UI: update immediately before server responds
                             this.dataset.prevStatus = newStatus;
+                            this.disabled = true;
+                            if (statusPill) statusPill.textContent = newStatus;
                             if (row) row.style.opacity = "0.85";
                             const notice = document.createElement("div");
-                            notice.style.cssText = "position:fixed;bottom:24px;right:24px;background:#111;color:#fff;padding:12px 20px;border-radius:6px;font-size:13px;z-index:99999;";
+                            notice.style.cssText = "position:fixed;bottom:24px;right:24px;background:#111;color:#fff;padding:12px 20px;border-radius:6px;font-size:13px;z-index:99999;max-width:360px;";
                             notice.textContent = `Order #${orderNum} status updated to: ${newStatus}`;
                             document.body.appendChild(notice);
 
                             let updatedRemotely = false;
+                            let errorReason = "";
+                            let errorStatus = 0;
+
                             try {
-                                const patchRes = await fetch("/api/admin/orders", {
+                                const sendPatch = async (csrfTok) => fetch("/api/admin/orders", {
                                     method: "PATCH",
                                     credentials: "include",
                                     headers: {
                                         "Content-Type": "application/json",
-                                        "X-CSRF-Token": getCsrfTokenFromCookie()
+                                        "X-CSRF-Token": csrfTok || ""
                                     },
                                     body: JSON.stringify({ orderNumber: orderNum, status: newStatus })
                                 });
-                                updatedRemotely = patchRes.ok;
-                            } catch (e) {}
 
-                            if (!updatedRemotely) {
-                                try {
-                                    const localRes = await fetch(`/api/admin/orders/${encodeURIComponent(orderNum)}/status`, {
-                                        method: "POST",
-                                        credentials: "include",
-                                        headers: { "Content-Type": "application/json" },
-                                        body: JSON.stringify({ status: newStatus })
-                                    });
-                                    updatedRemotely = localRes.ok;
-                                } catch (e) {}
+                                let patchRes = await sendPatch(await ensureCsrfToken());
+                                if (patchRes.status === 403) {
+                                    patchRes = await sendPatch(await ensureCsrfToken(true));
+                                }
+
+                                updatedRemotely = patchRes.ok;
+                                if (!patchRes.ok) {
+                                    errorStatus = patchRes.status;
+                                    const errBody = await patchRes.json().catch(() => ({}));
+                                    errorReason = errBody.error || `HTTP ${patchRes.status}`;
+                                }
+                            } catch (e) {
+                                errorReason = "Network error reaching server";
                             }
 
+                            this.disabled = false;
                             if (row) row.style.opacity = "1";
-                            if (!updatedRemotely) {
+
+                            if (updatedRemotely) {
+                                try {
+                                    const localOrders = JSON.parse(localStorage.getItem("mse_all_orders") || "[]");
+                                    const target = localOrders.find(o => (o.order_number || o.orderNumber) === orderNum);
+                                    if (target) {
+                                        target.status = newStatus;
+                                        localStorage.setItem("mse_all_orders", JSON.stringify(localOrders));
+                                    }
+                                } catch (e) {}
+                                setTimeout(() => notice.remove(), 2500);
+                            } else {
                                 this.value = prevStatus;
                                 this.dataset.prevStatus = prevStatus;
+                                if (statusPill) statusPill.textContent = prevStatus;
                                 notice.style.background = "#dc2626";
-                                notice.textContent = `Could not save #${orderNum} — reverted to ${prevStatus}`;
+                                if (errorStatus === 401) {
+                                    notice.textContent = "Admin session expired — please sign in again.";
+                                    setTimeout(() => {
+                                        notice.remove();
+                                        showLogin();
+                                    }, 2000);
+                                } else {
+                                    notice.textContent = errorReason
+                                        ? `Could not save #${orderNum}: ${errorReason}`
+                                        : `Could not save #${orderNum} — reverted to ${prevStatus}`;
+                                    setTimeout(() => notice.remove(), 4000);
+                                }
                             }
-                            setTimeout(() => notice.remove(), 2500);
                         });
                     });
                 } else {

@@ -4,7 +4,7 @@
  */
 
 import { applyProductionCors, enforceRateLimit, verifyAdminRequest, verifyCsrfRequest } from "../_lib/route-guard.js";
-import { getOrCreateRequestId, validateSchema, sendSafeError, fetchWithTimeoutRetry } from "../_lib/http.js";
+import { getOrCreateRequestId, validateSchema, parseJsonBodySafe, sendSafeError, fetchWithTimeoutRetry } from "../_lib/http.js";
 import {
   listAllOrders,
   getOrderRecord,
@@ -35,10 +35,14 @@ const REFUND_ORDER_SCHEMA = {
   }
 };
 
+function cleanEnvValue(raw) {
+  return String(raw || "").trim().replace(/^["']|["']$/g, "");
+}
+
 function getSupabaseConfig() {
-  const url = (process.env.VITE_SUPABASE_URL || "").replace(/\/+$/, "");
-  const anonKey = process.env.VITE_SUPABASE_ANON_KEY || "";
-  const secretKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  const url = cleanEnvValue(process.env.VITE_SUPABASE_URL).replace(/\/+$/, "");
+  const anonKey = cleanEnvValue(process.env.VITE_SUPABASE_ANON_KEY);
+  const secretKey = cleanEnvValue(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY);
   return { url, anonKey, secretKey };
 }
 
@@ -87,7 +91,7 @@ export default async function handler(req, res) {
 
   try {
     if (req.method === "POST") {
-      const validation = validateSchema(req.body || {}, REFUND_ORDER_SCHEMA, "adminRefund");
+      const validation = validateSchema(parseJsonBodySafe(req.body), REFUND_ORDER_SCHEMA, "adminRefund");
       if (!validation.valid) {
         return sendSafeError(res, 400, validation.errors[0] || "Invalid refund payload.", requestId);
       }
@@ -116,7 +120,7 @@ export default async function handler(req, res) {
     }
 
     if (req.method === "PATCH") {
-      const validation = validateSchema(req.body || {}, PATCH_ORDER_SCHEMA, "adminOrderPatch");
+      const validation = validateSchema(parseJsonBodySafe(req.body), PATCH_ORDER_SCHEMA, "adminOrderPatch");
       if (!validation.valid) {
         return sendSafeError(res, 400, validation.errors[0] || "Invalid orderNumber or status value.", requestId);
       }
@@ -146,7 +150,11 @@ export default async function handler(req, res) {
         );
 
         if (!patchRes.ok) {
-          return sendSafeError(res, 502, "Could not update order status in cloud database.", requestId);
+          recordAuditEvent("ADMIN_ORDER_PATCH_CLOUD_FAILED", adminSession.email, { orderNumber, cloudStatus: patchRes.status }, "ERROR", requestId);
+          const msg = (patchRes.status === 401 || patchRes.status === 403)
+            ? "Cloud database authorization failed — verify SUPABASE_SECRET_KEY in Vercel."
+            : `Could not update order status in cloud database (HTTP ${patchRes.status}).`;
+          return sendSafeError(res, 502, msg, requestId);
         }
       }
 
@@ -163,13 +171,13 @@ export default async function handler(req, res) {
       );
       if (sbRes.ok) {
         const orders = await sbRes.json();
-        return res.status(200).json({ success: true, orders: Array.isArray(orders) ? orders : [] });
+        return res.status(200).json({ success: true, cloudSynced: true, orders: Array.isArray(orders) ? orders : [] });
       }
       recordAuditEvent("ADMIN_ORDERS_FETCH_FAILED", adminSession.email, { status: sbRes.status }, "ERROR", requestId);
-      return res.status(200).json({ success: true, orders: listAllOrders() });
+      return res.status(200).json({ success: true, cloudSynced: false, cloudStatus: sbRes.status, orders: listAllOrders() });
     }
 
-    return res.status(200).json({ success: true, orders: listAllOrders() });
+    return res.status(200).json({ success: true, cloudSynced: false, orders: listAllOrders() });
   } catch (err) {
     recordAuditEvent("ADMIN_ORDERS_ERROR", adminSession.email, { message: err.message }, "ERROR", requestId);
     return sendSafeError(res, 500, "Internal error processing admin orders.", requestId);

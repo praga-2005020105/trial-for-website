@@ -140,12 +140,13 @@ export default async function handler(req, res) {
     };
 
     const token = createSignedAdminToken(user, 3600);
-    setAdminSessionCookie(res, token, 3600);
+    const csrfToken = setAdminSessionCookie(res, token, 3600);
     recordAuditEvent("ADMIN_LOGIN_SUCCESS", cleanEmail, { mfaVerified: Boolean(totpSecret) }, "INFO", requestId);
 
     return res.status(200).json({
       success: true,
-      user
+      user,
+      csrfToken
     });
   } catch (err) {
     recordAuditEvent("ADMIN_AUTH_ERROR", "system", { message: err.message }, "ERROR", requestId);

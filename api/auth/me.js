@@ -3,7 +3,7 @@
  * Endpoint: GET /api/auth/me
  */
 
-import { applyProductionCors, enforceRateLimit, verifyAdminRequest } from "../_lib/route-guard.js";
+import { applyProductionCors, enforceRateLimit, verifyAdminRequest, issueCsrfCookie } from "../_lib/route-guard.js";
 import { getOrCreateRequestId, sendSafeError } from "../_lib/http.js";
 
 export default async function handler(req, res) {
@@ -31,8 +31,15 @@ export default async function handler(req, res) {
     return res.status(401).json({ authenticated: false, error: "Unauthenticated." });
   }
 
+  const cookieMatch = String(req.headers?.cookie || "").match(/(?:^|;\s*)mse_csrf_token=([^;]+)/);
+  let csrfToken = cookieMatch ? decodeURIComponent(cookieMatch[1]) : "";
+  if (!csrfToken) {
+    csrfToken = issueCsrfCookie(res);
+  }
+
   return res.status(200).json({
     authenticated: true,
+    csrfToken,
     session: {
       email: session.email,
       name: session.name,

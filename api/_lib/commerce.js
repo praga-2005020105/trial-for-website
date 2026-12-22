@@ -270,9 +270,9 @@ export const PAYMENT_TRANSITIONS = {
 };
 
 export const ORDER_TRANSITIONS = {
-  "Pending BAT": new Set(["BAT Validated", "Production", "Cancelled", "Refunded"]),
-  "BAT Validated": new Set(["Production", "Cancelled", "Refunded"]),
-  Production: new Set(["Shipped", "Cancelled", "Refunded"]),
+  "Pending BAT": new Set(["BAT Validated", "Production", "Shipped", "Delivered", "Cancelled", "Refunded"]),
+  "BAT Validated": new Set(["Production", "Shipped", "Delivered", "Cancelled", "Refunded"]),
+  Production: new Set(["Shipped", "Delivered", "Cancelled", "Refunded"]),
   Shipped: new Set(["Delivered", "Refunded"]),
   Delivered: new Set(["Refunded"]),
   Cancelled: new Set([]),
@@ -293,10 +293,11 @@ export function canTransitionOrderStatus(fromStatus, toStatus) {
 
 export function canFulfillOrder(order) {
   if (!order) return false;
-  if (order.paymentMethod === "whatsapp" || order.paymentMethod === "store") {
-    return order.status !== "Cancelled" && order.status !== "Refunded";
+  if (order.status === "Cancelled" || order.status === "Refunded") return false;
+  if (order.paymentMethod === "whatsapp" || order.paymentMethod === "store" || order.paymentMethod === "paypal") {
+    return true;
   }
-  return order.paymentStatus === "paid";
+  return order.paymentMethod !== "card" || order.paymentStatus === "paid";
 }
 
 export function canRefundOrder(order, refundAmountCents) {

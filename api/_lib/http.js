@@ -244,6 +244,30 @@ export async function fetchWithTimeoutRetry(url, options = {}, config = {}) {
 }
 
 /**
+ * Safely parses JSON request body across Express and Vercel Serverless environments.
+ */
+export function parseJsonBodySafe(rawBody) {
+  if (!rawBody) return {};
+  if (Buffer.isBuffer(rawBody)) {
+    try {
+      const parsed = JSON.parse(rawBody.toString("utf8"));
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  if (typeof rawBody === "string") {
+    try {
+      const parsed = JSON.parse(rawBody);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return typeof rawBody === "object" ? rawBody : {};
+}
+
+/**
  * Safe production error response: never leaks stack traces, SQL errors, or internal paths.
  */
 export function sendSafeError(res, statusCode, publicMessage, requestId = null) {

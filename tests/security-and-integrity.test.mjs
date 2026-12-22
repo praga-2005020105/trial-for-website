@@ -19,6 +19,7 @@ import checkoutHandler from "../api/checkout/process.js";
 import webhookHandler from "../api/checkout/webhook.js";
 import ordersHandler from "../api/orders/index.js";
 import adminOrdersHandler from "../api/admin/orders.js";
+import authMeHandler from "../api/auth/me.js";
 import {
   computeAuthoritativePricing,
   setStockLevelForTest,
@@ -553,4 +554,71 @@ test("(i) Password policy (12+ chars & breach check), TOTP MFA, CSRF double-subm
   // PCI DSS 4.0.1 checkout integrity check
   const pci = auditCheckoutIntegrity();
   assert.equal(pci.ok, true, `PCI audit errors: ${pci.errors.join("; ")}`);
+});
+
+test("(j) Admin PATCH order status enforces CSRF, issues CSRF via /api/auth/me, and supports valid status updates", async () => {
+  saveOrderRecord({
+    orderNumber: "ORD-ADMIN-STATUS-1",
+    customer: { email: "buyer@example.com" },
+    items: [],
+    totalCents: 25200,
+    total: 252,
+    paymentMethod: "whatsapp",
+    paymentStatus: "pending",
+    status: "Pending BAT"
+  });
+
+  const adminToken = createSignedAdminToken({ email: "mystickerz75@gmail.com", role: "admin" }, 300);
+
+  // /api/auth/me issues a fresh CSRF token when mse_csrf_token cookie is absent
+  const resMe = createMockRes();
+  await authMeHandler(
+    {
+      method: "GET",
+      headers: {
+        origin: "https://www.enseigne95.fr",
+        host: "www.enseigne95.fr",
+        cookie: `mse_admin_token=${encodeURIComponent(adminToken)}`
+      }
+    },
+    resMe
+  );
+  assert.equal(resMe.statusCode, 200);
+  assert.equal(resMe.body.authenticated, true);
+  assert.ok(resMe.body.csrfToken);
+
+  // Cookie-authenticated PATCH without CSRF header is blocked (403)
+  const resNoCsrf = createMockRes();
+  await adminOrdersHandler(
+    {
+      method: "PATCH",
+      headers: {
+        origin: "https://www.enseigne95.fr",
+        host: "www.enseigne95.fr",
+        cookie: `mse_admin_token=${encodeURIComponent(adminToken)}; mse_csrf_token=${resMe.body.csrfToken}`
+      },
+      body: { orderNumber: "ORD-ADMIN-STATUS-1", status: "Production" }
+    },
+    resNoCsrf
+  );
+  assert.equal(resNoCsrf.statusCode, 403);
+
+  // Valid PATCH with CSRF header succeeds (even when advancing directly to Shipped)
+  const resPatch = createMockRes();
+  await adminOrdersHandler(
+    {
+      method: "PATCH",
+      headers: {
+        origin: "https://www.enseigne95.fr",
+        host: "www.enseigne95.fr",
+        cookie: `mse_admin_token=${encodeURIComponent(adminToken)}; mse_csrf_token=${resMe.body.csrfToken}`,
+        "x-csrf-token": resMe.body.csrfToken
+      },
+      body: { orderNumber: "ORD-ADMIN-STATUS-1", status: "Shipped" }
+    },
+    resPatch
+  );
+  assert.equal(resPatch.statusCode, 200);
+  assert.equal(resPatch.body.status, "Shipped");
+  assert.equal(getOrderRecord("ORD-ADMIN-STATUS-1").status, "Shipped");
 });
